@@ -1,0 +1,119 @@
+import type {
+  ApiResponse,
+  AuthSessionResponse,
+  LoginInput,
+  SignupInput,
+} from '@code-battle-arena/shared';
+import type { Request, RequestHandler } from 'express';
+import { AppError } from '../../utils/errors.js';
+import {
+  clearAuthCookies,
+  REFRESH_COOKIE_NAME,
+  setAuthCookies,
+} from '../../utils/tokens.js';
+import {
+  loginUser,
+  logoutUser,
+  refreshAuthSession,
+  signupUser,
+} from './auth.service.js';
+
+function extractSessionMeta(req: Request) {
+  return {
+    userAgent: req.get('user-agent'),
+    ipAddress: req.ip,
+  };
+}
+
+export const signupHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const input = req.body as SignupInput;
+    const session = await signupUser(input, extractSessionMeta(req));
+    setAuthCookies(res, session.accessToken, session.refreshToken);
+
+    const body: ApiResponse<AuthSessionResponse> = {
+      ok: true,
+      data: { user: session.user },
+    };
+    res.status(201).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const loginHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const input = req.body as LoginInput;
+    const session = await loginUser(input, extractSessionMeta(req));
+    setAuthCookies(res, session.accessToken, session.refreshToken);
+
+    const body: ApiResponse<AuthSessionResponse> = {
+      ok: true,
+      data: { user: session.user },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const refreshHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const rawRefreshToken =
+      typeof req.cookies?.[REFRESH_COOKIE_NAME] === 'string'
+        ? req.cookies[REFRESH_COOKIE_NAME]
+        : undefined;
+
+    try {
+      const session = await refreshAuthSession(
+        rawRefreshToken,
+        extractSessionMeta(req),
+      );
+      setAuthCookies(res, session.accessToken, session.refreshToken);
+
+      const body: ApiResponse<AuthSessionResponse> = {
+        ok: true,
+        data: { user: session.user },
+      };
+      res.status(200).json(body);
+    } catch (err) {
+      clearAuthCookies(res);
+      throw err;
+    }
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const logoutHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const rawRefreshToken =
+      typeof req.cookies?.[REFRESH_COOKIE_NAME] === 'string'
+        ? req.cookies[REFRESH_COOKIE_NAME]
+        : undefined;
+
+    await logoutUser(rawRefreshToken);
+    clearAuthCookies(res);
+
+    const body: ApiResponse<{ message: string }> = {
+      ok: true,
+      data: { message: 'Signed out successfully' },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const meHandler: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
+    return;
+  }
+
+  const body: ApiResponse<AuthSessionResponse> = {
+    ok: true,
+    data: { user: req.user },
+  };
+  res.status(200).json(body);
+};

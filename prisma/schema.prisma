@@ -1,0 +1,204 @@
+// Code Battle Arena — Initial Database Schema (Prisma + PostgreSQL)
+// Version 1 core models. Version 2 columns (User.rating, MatchPlayer.ratingChange)
+// are kept dormant with defaults per AGENTS.md.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum Language {
+  PYTHON3
+  CPP17
+}
+
+enum MatchStatus {
+  WAITING
+  COUNTDOWN
+  LIVE
+  FINISHED
+  CANCELLED
+  EXPIRED
+}
+
+enum EndReason {
+  ACCEPTED_SOLUTION
+  TIMEOUT_PROGRESS
+  TIMEOUT_DRAW
+  DISCONNECT_FORFEIT
+  ROOM_EXPIRED
+  CANCELLED
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  DISCONNECTED
+}
+
+enum Verdict {
+  QUEUED
+  JUDGING
+  ACCEPTED
+  WRONG_ANSWER
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  COMPILATION_ERROR
+  RUNTIME_ERROR
+  JUDGE_ERROR
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique @db.VarChar(24)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String
+  rating       Int      @default(1200) // Dormant: reserved for Version 2
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshSessions RefreshSession[]
+  hostedMatches   Match[]          @relation("MatchHost")
+  wonMatches      Match[]          @relation("MatchWinner")
+  matchPlayers    MatchPlayer[]
+  submissions     Submission[]
+}
+
+model Problem {
+  id                 String     @id @default(cuid())
+  title              String     @db.VarChar(120)
+  slug               String     @unique @db.VarChar(120)
+  statement          String     @db.Text
+  inputFormat        String     @db.Text
+  outputFormat       String     @db.Text
+  constraints        String     @db.Text
+  difficulty         Difficulty
+  timeLimitMs        Int        @default(2000)
+  memoryLimitMb      Int        @default(256)
+  supportedLanguages Language[] @default([PYTHON3, CPP17])
+  starterCode        Json
+  examples           Json
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  testCases TestCase[]
+  matches   Match[]
+
+  @@index([difficulty])
+}
+
+model TestCase {
+  id             String   @id @default(cuid())
+  problemId      String
+  orderIndex     Int
+  input          String   @db.Text
+  expectedOutput String   @db.Text
+  isHidden       Boolean  @default(true)
+  points         Int      @default(1)
+  createdAt      DateTime @default(now())
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([problemId, orderIndex])
+  @@index([problemId, isHidden])
+}
+
+model Match {
+  id                String      @id @default(cuid())
+  roomCode          String      @unique @db.VarChar(16)
+  hostId            String
+  problemId         String
+  status            MatchStatus @default(WAITING)
+  endReason         EndReason?
+  nextSubmissionSeq Int         @default(1)
+  waitingExpiresAt  DateTime
+  countdownEndsAt   DateTime?
+  startedAt         DateTime?
+  endsAt            DateTime?
+  finishedAt        DateTime?
+  winnerId          String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  host        User          @relation("MatchHost", fields: [hostId], references: [id])
+  winner      User?         @relation("MatchWinner", fields: [winnerId], references: [id])
+  problem     Problem       @relation(fields: [problemId], references: [id])
+  players     MatchPlayer[]
+  submissions Submission[]
+
+  @@index([status, endsAt])
+  @@index([status, waitingExpiresAt])
+  @@index([createdAt])
+}
+
+model MatchPlayer {
+  id               String           @id @default(cuid())
+  matchId          String
+  userId           String
+  isReady          Boolean          @default(false)
+  bestPassed       Int              @default(0)
+  bestTotal        Int              @default(0)
+  ratingChange     Int              @default(0) // Dormant: reserved for Version 2
+  connectionStatus ConnectionStatus @default(CONNECTED)
+  disconnectedAt   DateTime?
+  joinedAt         DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([userId, joinedAt])
+}
+
+model Submission {
+  id             String    @id @default(cuid())
+  matchId        String
+  userId         String
+  language       Language
+  code           String    @db.Text
+  verdict        Verdict   @default(QUEUED)
+  passed         Int       @default(0)
+  total          Int       @default(0)
+  sequenceNumber Int
+  receivedAt     DateTime  @default(now())
+  judgedAt       DateTime?
+  executionTime  Int?
+  memoryUsed     Int?
+  errorMessage   String?   @db.Text
+  isEligible     Boolean   @default(true)
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, sequenceNumber])
+  @@index([matchId, verdict, sequenceNumber])
+  @@index([matchId, userId, receivedAt])
+}
+
+model RefreshSession {
+  id        String    @id @default(cuid())
+  userId    String
+  familyId  String
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?   @db.VarChar(255)
+  ipAddress String?   @db.VarChar(64)
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+}

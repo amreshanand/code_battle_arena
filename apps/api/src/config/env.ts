@@ -1,0 +1,143 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '../../../..');
+
+dotenv.config({ path: path.join(repoRoot, '.env') });
+
+const booleanFromEnv = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true');
+
+const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    DATABASE_URL: z.string().url('DATABASE_URL must be a valid connection URL'),
+    TEST_DATABASE_URL: z.string().url().optional(),
+    CORS_ALLOWED_ORIGINS: z.string().min(1).default('http://localhost:5173'),
+    JWT_ACCESS_SECRET: z
+      .string()
+      .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+    JWT_ACCESS_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(60)
+      .max(86400)
+      .default(900),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(90)
+      .default(7),
+    COOKIE_SECURE: booleanFromEnv.optional(),
+    COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    COOKIE_DOMAIN: z.string().optional(),
+    BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+    RATE_LIMIT_AUTH_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(900_000),
+    RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).default(20),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production') {
+      if (data.COOKIE_SECURE === false) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['COOKIE_SECURE'],
+          message: 'COOKIE_SECURE must be true in production',
+        });
+      }
+      if (data.BCRYPT_ROUNDS < 10) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['BCRYPT_ROUNDS'],
+          message: 'BCRYPT_ROUNDS must be at least 10 in production',
+        });
+      }
+    }
+    if (data.COOKIE_SAME_SITE === 'none' && data.COOKIE_SECURE === false) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['COOKIE_SECURE'],
+        message: 'COOKIE_SECURE must be true when COOKIE_SAME_SITE is none',
+      });
+    }
+    if (data.NODE_ENV === 'test' && !data.TEST_DATABASE_URL && !data.DATABASE_URL.includes('test')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['TEST_DATABASE_URL'],
+        message:
+          'TEST_DATABASE_URL must be set (or DATABASE_URL must point to a test DB) when NODE_ENV=test',
+      });
+    }
+  });
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const issues = parsed.error.issues
+    .map((issue) => `  - ${issue.path.join('.') || 'env'}: ${issue.message}`)
+    .join('\n');
+  throw new Error(`Invalid environment configuration:\n${issues}`);
+}
+
+const raw = parsed.data;
+
+const allowedOrigins = raw.CORS_ALLOWED_ORIGINS.split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+if (allowedOrigins.length === 0) {
+  throw new Error(
+    'Invalid environment configuration: CORS_ALLOWED_ORIGINS must contain at least one origin',
+  );
+}
+
+for (const origin of allowedOrigins) {
+  if (origin === '*') {
+    throw new Error(
+      'Invalid environment configuration: wildcard CORS origin "*" is not allowed',
+    );
+  }
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('unsupported protocol');
+    }
+  } catch {
+    throw new Error(
+      `Invalid environment configuration: invalid origin "${origin}" in CORS_ALLOWED_ORIGINS`,
+    );
+  }
+}
+
+export const env = {
+  ...raw,
+  isProduction: raw.NODE_ENV === 'production',
+  isTest: raw.NODE_ENV === 'test',
+  cookieSecure: raw.COOKIE_SECURE ?? raw.NODE_ENV === 'production',
+  cookieDomain:
+    raw.COOKIE_DOMAIN && raw.COOKIE_DOMAIN.trim().length > 0
+      ? raw.COOKIE_DOMAIN.trim()
+      : undefined,
+  allowedOrigins,
+  effectiveDatabaseUrl:
+    raw.NODE_ENV === 'test' && raw.TEST_DATABASE_URL
+      ? raw.TEST_DATABASE_URL
+      : raw.DATABASE_URL,
+};
+
+export type AppEnv = typeof env;

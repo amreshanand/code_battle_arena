@@ -1,0 +1,45 @@
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import { pinoHttp } from 'pino-http';
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import {
+  corsMiddleware,
+  csrfOriginProtection,
+  securityHeaders,
+} from './middleware/security.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { healthRouter } from './modules/health/health.routes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  if (!env.isTest) {
+    app.use(
+      pinoHttp({
+        logger,
+        autoLogging: {
+          ignore: (req) => req.url === '/api/health',
+        },
+      }),
+    );
+  }
+
+  app.use(securityHeaders);
+  app.use(corsMiddleware);
+  app.use(cookieParser());
+  app.use(express.json({ limit: '256kb' }));
+  app.use(csrfOriginProtection);
+
+  app.use('/api/health', healthRouter);
+  app.use('/api/auth', authRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

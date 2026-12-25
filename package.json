@@ -1,0 +1,41 @@
+{
+  "name": "code-battle-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "npm run build -w @code-battle-arena/shared && npm run build -w @code-battle-arena/api && npm run build -w @code-battle-arena/web",
+    "build:shared": "npm run build -w @code-battle-arena/shared",
+    "dev": "npm run build:shared && concurrently -n api,web -c blue,green \"npm run dev -w @code-battle-arena/api\" \"npm run dev -w @code-battle-arena/web\"",
+    "dev:api": "npm run dev -w @code-battle-arena/api",
+    "dev:web": "npm run dev -w @code-battle-arena/web",
+    "typecheck": "npm run build:shared && npm run typecheck -w @code-battle-arena/shared && npm run typecheck -w @code-battle-arena/api && npm run typecheck -w @code-battle-arena/web",
+    "lint": "eslint .",
+    "test": "npm run build:shared && npm run test -w @code-battle-arena/api && npm run test -w @code-battle-arena/web",
+    "test:api": "npm run build:shared && npm run test -w @code-battle-arena/api",
+    "test:web": "npm run build:shared && npm run test -w @code-battle-arena/web",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "prisma": "^6.2.1",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.19.1"
+  }
+}
