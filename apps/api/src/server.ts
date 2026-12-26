@@ -3,6 +3,9 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { prisma } from './config/prisma.js';
+import { expireStaleWaitingRooms } from './modules/matches/matches.service.js';
+import { setSocketServer } from './sockets/presence.js';
+import { attachSocketServer } from './sockets/socketServer.js';
 
 async function bootstrap() {
   await prisma.$connect();
@@ -10,6 +13,14 @@ async function bootstrap() {
 
   const app = createApp();
   const server = http.createServer(app);
+  const { io, stopExpirySweep } = attachSocketServer(server);
+
+  // Startup reconciliation: expire stale waiting rooms left behind by a prior
+  // process before accepting new connections. LIVE/countdown recovery is Phase 7.
+  const reconciled = await expireStaleWaitingRooms();
+  if (reconciled.length > 0) {
+    logger.info({ count: reconciled.length }, 'Reconciled stale waiting rooms');
+  }
 
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, 'API server listening');
@@ -17,6 +28,10 @@ async function bootstrap() {
 
   const shutdown = (signal: string) => {
     logger.info({ signal }, 'Graceful shutdown initiated');
+    stopExpirySweep();
+    io.close(() => {
+      setSocketServer(null);
+    });
     server.close(async (closeErr) => {
       if (closeErr) {
         logger.error({ err: closeErr }, 'Error closing HTTP server');

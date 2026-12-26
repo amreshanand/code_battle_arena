@@ -1,5 +1,15 @@
-import { CheckCircle2, Code2, Lock, User } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Code2,
+  KeyRound,
+  Lock,
+  PlusSquare,
+  User,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
+import { Button } from '../components/ui/Button';
 import { useAuth } from '../features/auth/AuthContext';
 
 export function DashboardPage() {
@@ -37,6 +47,55 @@ export function DashboardPage() {
             Session active
           </div>
         </div>
+
+        {/* Private 1v1 Room Actions */}
+        <section className="mt-8 grid gap-4 sm:grid-cols-2" aria-label="Room actions">
+          <div className="flex flex-col justify-between rounded-lg border border-border-strong bg-surface p-6">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <PlusSquare className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-white">
+                  Create Battle Room
+                </h2>
+              </div>
+              <p className="mt-2 text-sm text-slate-400">
+                Open a private 1v1 room and share an invite code or link with
+                your opponent.
+              </p>
+            </div>
+            <div className="mt-5">
+              <Link to="/rooms/create">
+                <Button type="button">
+                  Create room
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-lg border border-border-strong bg-surface p-6">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <KeyRound className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-white">
+                  Join Battle Room
+                </h2>
+              </div>
+              <p className="mt-2 text-sm text-slate-400">
+                Enter an 8-character invite code from another player to enter
+                their waiting room.
+              </p>
+            </div>
+            <div className="mt-5">
+              <Link to="/rooms/join">
+                <Button variant="secondary" type="button">
+                  Join with code
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </section>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-3">
           {/* Account summary (real backend data only) */}
@@ -106,7 +165,7 @@ export function DashboardPage() {
           </section>
         </div>
 
-        {/* Honest Phase 1 status */}
+        {/* Honest delivery status */}
         <section className="mt-6 rounded-lg border border-border-subtle bg-surface p-6">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-strong bg-canvas text-slate-400">
@@ -114,11 +173,12 @@ export function DashboardPage() {
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">
-                Battle rooms and match statistics
+                What is available now
               </h2>
               <p className="mt-1 max-w-2xl text-sm text-slate-400">
-                Private rooms, problems, Monaco battle editor, isolated code
-                execution, and match history are scheduled in subsequent
+                Create or join private 1v1 rooms with invite codes, live ready
+                state, and presence sync. Problems, the Monaco battle editor,
+                isolated code execution, and match history arrive in subsequent
                 approved phases. No placeholder match metrics are displayed
                 here.
               </p>

@@ -50,6 +50,19 @@ const envSchema = z
       .min(1000)
       .default(900_000),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).default(20),
+    RATE_LIMIT_ROOM_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(900_000),
+    RATE_LIMIT_ROOM_MAX: z.coerce.number().int().min(1).default(60),
+    RATE_LIMIT_SOCKET_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(900_000),
+    RATE_LIMIT_SOCKET_MAX: z.coerce.number().int().min(1).default(120),
+    ROOM_WAITING_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

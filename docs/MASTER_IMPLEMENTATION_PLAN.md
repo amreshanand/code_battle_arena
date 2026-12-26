@@ -1,6 +1,6 @@
 # Code Battle Arena — Master Implementation Plan (Version 1)
 
-> **Status:** Planning / Pre-Implementation Review (No application code written yet)  
+> **Status:** Phases 1, 1.5, 2, and 2.5 implemented and verified (green); Phase 3 pending explicit approval (see `docs/PHASE_2_5_FINAL_REPORT.md`)  
 > **Scope:** Version 1 Core Product Only (Version 2 strictly deferred)  
 > **Repository:** `/Users/amresh/Desktop/code_battle_arena` (`origin`: `https://github.com/amreshanand/code_battle_arena.git`)
 
@@ -507,6 +507,8 @@ Consistent response shape for all endpoints:
 | **Phase 9** | UI polish, loading skeletons, empty/error states, confirmation modals, keyboard shortcuts, WCAG accessibility pass, mobile responsive pass | Phase 8 | Medium | Battle screen split-pane ergonomics on small screens |
 | **Phase 10** | Full security audit, dependency audit (`npm audit`), load/smoke checks, complete `docs/` (`ARCHITECTURE`, `API`, `DATABASE`, `SECURITY`, `DEPLOYMENT`), `README.md`, `docker-compose.yml` | Phase 9 | Medium | Unresolved sandbox/header/cookie gaps |
 | **Phase 11** | Production provisioning (Neon, Cloudflare Pages, Render Starter/Railway, custom domain, Judge0 VPS), migrations, seed, live 2-device battle verification | Phase 10 + hosting accounts | High | Cross-domain cookies, cold starts, Judge0 sandbox hardening |
+
+**Execution-phase mapping (approved handoff):** The approved delivery phases map to this roadmap as follows — Phase 1 = roadmap Phase 1; Phase 1.5 = security/baseline hardening; Phase 2 (Private 1v1 Rooms) = roadmap Phase 4 (plus Dashboard UI portion of Phase 2); Phase 2.5 = adversarial audit & hardening of Phases 1–2; **Phase 3 (Competitive Battle Engine)** = roadmap Phases 3, 5, 6, 7 (problems, battle screen/editor, JudgeProvider, match engine state machine), to be planned and approved separately. Roadmap Phases 8–11 follow thereafter.
 
 *(Version 2 roadmap — Quick Match, Elo `K=32`, leaderboard, friends, reactions, tournaments, spectator mode, extra languages, daily challenges, analytics, public profiles — starts ONLY after Phase 11 passes the V1 Definition of Done.)*
 

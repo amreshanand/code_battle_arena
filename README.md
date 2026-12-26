@@ -2,7 +2,7 @@
 
 Real-time 1v1 competitive coding platform built as a TypeScript monorepo (`npm workspaces`).
 
-> **Current status:** Phase 1 complete (monorepo scaffold, shared contracts, PostgreSQL/Prisma schema, cookie-based JWT authentication API with refresh rotation & CSRF protection, protected React frontend routes, Landing/Login/Signup/Dashboard UI, and automated tests). Private rooms, Socket.IO match sync, Monaco battle editor, Judge0 execution, and match history are scheduled in subsequent phases — see [docs/MASTER_IMPLEMENTATION_PLAN.md](./docs/MASTER_IMPLEMENTATION_PLAN.md).
+> **Current status:** Phase 1 (foundation & authentication), Phase 1.5 (baseline security audit), Phase 2 (private 1v1 rooms, invite codes, ready state, Socket.IO presence), and Phase 2.5 (adversarial security & hardening audit) are implemented and verified. Problems, Monaco battle editor, Judge0 execution, and match history are scheduled in subsequent phases — see [docs/MASTER_IMPLEMENTATION_PLAN.md](./docs/MASTER_IMPLEMENTATION_PLAN.md) and [docs/PHASE_2_5_FINAL_REPORT.md](./docs/PHASE_2_5_FINAL_REPORT.md).
 
 ## Tech Stack
 
@@ -77,6 +77,7 @@ code_battle_arena/
 | `npm run typecheck` | Run TypeScript strict type checks across all workspaces |
 | `npm run lint` | Run ESLint across the repository |
 | `npm test` | Build shared package, then run API and Web test suites |
+| `npx playwright test --config=e2e/playwright.config.ts` | Run Playwright browser tests (desktop & mobile) |
 | `npm run db:generate` | Regenerate Prisma Client |
 | `npm run db:migrate` | Run Prisma development migrations |
 | `npm run db:migrate:deploy` | Apply committed Prisma migrations |
@@ -91,6 +92,12 @@ code_battle_arena/
 - Strict CORS allowlist (wildcards rejected by startup env validation).
 - Helmet security headers, `256kb` JSON body limit, auth rate limiting, and Pino secret redaction.
 - Zod startup environment validation fails fast on missing or weak secrets.
+
+## Known Limitations (Phases 1–2)
+
+- **Authentication:** Email verification and password reset flows are not implemented.
+- **Single-instance realtime:** Socket presence and socket rate limiting use process-local memory; horizontal scaling requires a shared adapter.
+- **Upcoming Phases:** Problems, synchronized battle countdown, Monaco battle editor, Judge0 code execution, and match history are scheduled in subsequent phases and are not yet available.
 
 ## Documentation
 

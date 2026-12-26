@@ -38,6 +38,8 @@ describe('Authentication API', () => {
   };
 
   beforeEach(async () => {
+    await prisma.matchPlayer.deleteMany();
+    await prisma.match.deleteMany();
     await prisma.refreshSession.deleteMany();
     await prisma.user.deleteMany();
   });

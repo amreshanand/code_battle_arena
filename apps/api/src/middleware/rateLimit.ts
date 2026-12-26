@@ -28,3 +28,17 @@ export const refreshRateLimiter = rateLimit({
     },
   },
 });
+
+export const roomRateLimiter = rateLimit({
+  windowMs: env.RATE_LIMIT_ROOM_WINDOW_MS,
+  limit: env.isTest ? 1000 : env.RATE_LIMIT_ROOM_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    ok: false,
+    error: {
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Too many room requests. Please try again shortly.',
+    },
+  },
+});

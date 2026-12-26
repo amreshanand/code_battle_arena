@@ -126,7 +126,7 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div className="lg:col-span-5">
+            <div className="min-w-0 lg:col-span-5">
               <div className="overflow-hidden rounded-lg border border-border-strong bg-surface">
                 <div className="flex items-center justify-between border-b border-border-subtle px-4 py-2.5">
                   <span className="font-mono text-xs text-slate-400">

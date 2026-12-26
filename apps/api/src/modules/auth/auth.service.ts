@@ -8,6 +8,7 @@ import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/errors.js';
+import { disconnectUserSockets } from '../../sockets/socketSessions.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
 import {
   generateRefreshToken,
@@ -244,6 +245,7 @@ export async function refreshAuthSession(
         revokedAt: new Date(),
       },
     });
+    disconnectUserSockets(existingSession.userId);
     logger.warn(
       { userId: existingSession.userId, familyId: existingSession.familyId },
       'Refresh token reuse detected; session family revoked',
@@ -297,6 +299,7 @@ export async function refreshAuthSession(
 
   if (!rotated) {
     // Concurrent replay during rotation: revoke the entire family conservatively.
+    disconnectUserSockets(existingSession.userId);
     await prisma.refreshSession.updateMany({
       where: {
         familyId: existingSession.familyId,
@@ -320,9 +323,11 @@ export async function refreshAuthSession(
   };
 }
 
-export async function logoutUser(rawRefreshToken: string | undefined): Promise<void> {
+export async function logoutUser(
+  rawRefreshToken: string | undefined,
+): Promise<string | null> {
   if (!rawRefreshToken) {
-    return;
+    return null;
   }
 
   const tokenHash = hashRefreshToken(rawRefreshToken);
@@ -332,7 +337,7 @@ export async function logoutUser(rawRefreshToken: string | undefined): Promise<v
   });
 
   if (!session) {
-    return;
+    return null;
   }
 
   await prisma.refreshSession.updateMany({
@@ -345,5 +350,7 @@ export async function logoutUser(rawRefreshToken: string | undefined): Promise<v
     },
   });
 
+  disconnectUserSockets(session.userId);
   logger.info({ userId: session.userId }, 'User logged out');
+  return session.userId;
 }

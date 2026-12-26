@@ -11,6 +11,7 @@ import {
 } from './middleware/security.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { matchesRouter } from './modules/matches/matches.routes.js';
 
 export function createApp() {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp() {
 
   app.use('/api/health', healthRouter);
   app.use('/api/auth', authRouter);
+  app.use('/api/matches', matchesRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

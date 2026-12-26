@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { authApi } from '../../services/auth';
+import { disconnectAppSocket } from '../../services/socket';
 
 interface AuthContextValue {
   user: AuthUserDTO | null;
@@ -68,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    disconnectAppSocket();
     try {
       await authApi.logout();
     } finally {

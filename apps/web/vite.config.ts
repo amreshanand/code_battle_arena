@@ -10,6 +10,11 @@ export default defineConfig({
         target: 'http://localhost:4000',
         changeOrigin: false,
       },
+      '/socket.io': {
+        target: 'http://localhost:4000',
+        ws: true,
+        changeOrigin: false,
+      },
     },
   },
   test: {

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -26,17 +26,21 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   lg: 'px-5 py-2.5 text-sm',
 };
 
-export function Button({
-  variant = 'primary',
-  size = 'md',
-  isLoading = false,
-  disabled,
-  className = '',
-  children,
-  ...props
-}: ButtonProps) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = 'primary',
+    size = 'md',
+    isLoading = false,
+    disabled,
+    className = '',
+    children,
+    ...props
+  },
+  ref,
+) {
   return (
     <button
+      ref={ref}
       disabled={disabled || isLoading}
       className={`inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...props}
@@ -50,4 +54,4 @@ export function Button({
       {children}
     </button>
   );
-}
+});

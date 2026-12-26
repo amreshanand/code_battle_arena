@@ -6,10 +6,13 @@ import type {
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../utils/errors.js';
+import { disconnectUserSockets } from '../../sockets/socketSessions.js';
 import {
+  ACCESS_COOKIE_NAME,
   clearAuthCookies,
   REFRESH_COOKIE_NAME,
   setAuthCookies,
+  verifyAccessToken,
 } from '../../utils/tokens.js';
 import {
   loginUser,
@@ -92,7 +95,19 @@ export const logoutHandler: RequestHandler = async (req, res, next) => {
         ? req.cookies[REFRESH_COOKIE_NAME]
         : undefined;
 
-    await logoutUser(rawRefreshToken);
+    const revokedUserId = await logoutUser(rawRefreshToken);
+
+    let accessTokenUserId: string | null = null;
+    const rawAccessToken = req.cookies?.[ACCESS_COOKIE_NAME];
+    if (typeof rawAccessToken === 'string') {
+      try {
+        accessTokenUserId = verifyAccessToken(rawAccessToken).sub;
+      } catch {
+        accessTokenUserId = null;
+      }
+    }
+    disconnectUserSockets(revokedUserId ?? accessTokenUserId);
+
     clearAuthCookies(res);
 
     const body: ApiResponse<{ message: string }> = {

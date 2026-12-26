@@ -1,0 +1,103 @@
+import type { ConnectionStatus, EndReason, MatchStatus } from './enums.js';
+
+export type RoomRole = 'HOST' | 'GUEST';
+
+export interface RoomPlayerDTO {
+  userId: string;
+  username: string;
+  role: RoomRole;
+  isReady: boolean;
+  connectionStatus: ConnectionStatus;
+  disconnectedAt: string | null;
+  joinedAt: string;
+}
+
+export interface RoomStateDTO {
+  id: string;
+  roomCode: string;
+  status: MatchStatus;
+  endReason: EndReason | null;
+  hostId: string;
+  waitingExpiresAt: string;
+  createdAt: string;
+  serverNow: string;
+  maxPlayers: 2;
+  bothReady: boolean;
+  players: RoomPlayerDTO[];
+}
+
+export interface RoomPreviewDTO {
+  id: string;
+  roomCode: string;
+  status: MatchStatus;
+  endReason: EndReason | null;
+  hostUsername: string;
+  playerCount: number;
+  maxPlayers: 2;
+  isMember: boolean;
+  waitingExpiresAt: string;
+}
+
+export interface RoomResponse {
+  room: RoomStateDTO;
+}
+
+export interface RoomPreviewResponse {
+  preview: RoomPreviewDTO;
+}
+
+export interface SocketErrorPayload {
+  code: string;
+  message: string;
+}
+
+export type SocketAck<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: SocketErrorPayload };
+
+export interface ClientToServerEvents {
+  'room:subscribe': (
+    payload: { matchId: string },
+    ack?: (res: SocketAck<RoomStateDTO>) => void,
+  ) => void;
+  'room:unsubscribe': (payload: { matchId: string }) => void;
+  'match:reconnect': (
+    payload: { matchId: string },
+    ack?: (res: SocketAck<RoomStateDTO>) => void,
+  ) => void;
+}
+
+export interface ServerToClientEvents {
+  'room:state': (state: RoomStateDTO) => void;
+  'room:player-joined': (payload: {
+    matchId: string;
+    player: RoomPlayerDTO;
+    state: RoomStateDTO;
+  }) => void;
+  'room:player-left': (payload: {
+    matchId: string;
+    userId: string;
+    newHostId: string | null;
+    state: RoomStateDTO;
+  }) => void;
+  'room:ready-state': (payload: {
+    matchId: string;
+    userId: string;
+    isReady: boolean;
+    bothReady: boolean;
+    state: RoomStateDTO;
+  }) => void;
+  'room:presence': (payload: {
+    matchId: string;
+    userId: string;
+    connectionStatus: ConnectionStatus;
+    disconnectedAt: string | null;
+    state: RoomStateDTO;
+  }) => void;
+  'room:expired': (payload: {
+    matchId: string;
+    status: MatchStatus;
+    endReason: EndReason;
+  }) => void;
+  'match:error': (payload: SocketErrorPayload) => void;
+}

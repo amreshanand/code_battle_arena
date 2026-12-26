@@ -116,7 +116,7 @@ model Match {
   id                String      @id @default(cuid())
   roomCode          String      @unique @db.VarChar(16)
   hostId            String
-  problemId         String
+  problemId         String?
   status            MatchStatus @default(WAITING)
   endReason         EndReason?
   nextSubmissionSeq Int         @default(1)
@@ -131,7 +131,7 @@ model Match {
 
   host        User          @relation("MatchHost", fields: [hostId], references: [id])
   winner      User?         @relation("MatchWinner", fields: [winnerId], references: [id])
-  problem     Problem       @relation(fields: [problemId], references: [id])
+  problem     Problem?      @relation(fields: [problemId], references: [id])
   players     MatchPlayer[]
   submissions Submission[]
 
