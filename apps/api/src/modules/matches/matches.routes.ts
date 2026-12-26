@@ -4,6 +4,8 @@ import {
   matchIdParamSchema,
   readyToggleSchema,
   roomCodeParamSchema,
+  runCodeSchema,
+  submitCodeSchema,
 } from '@code-battle-arena/shared';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
@@ -15,8 +17,11 @@ import {
   joinRoomByCodeHandler,
   joinRoomByIdHandler,
   leaveRoomHandler,
+  listSubmissionsHandler,
   previewRoomByCodeHandler,
   readyRoomHandler,
+  runCodeHandler,
+  submitCodeHandler,
 } from './matches.controller.js';
 
 export const matchesRouter = Router();
@@ -64,4 +69,26 @@ matchesRouter.post(
   validateParams(matchIdParamSchema),
   validateBody(readyToggleSchema),
   readyRoomHandler,
+);
+
+matchesRouter.get(
+  '/:id/submissions',
+  validateParams(matchIdParamSchema),
+  listSubmissionsHandler,
+);
+
+matchesRouter.post(
+  '/:id/run',
+  roomRateLimiter,
+  validateParams(matchIdParamSchema),
+  validateBody(runCodeSchema),
+  runCodeHandler,
+);
+
+matchesRouter.post(
+  '/:id/submit',
+  roomRateLimiter,
+  validateParams(matchIdParamSchema),
+  validateBody(submitCodeSchema),
+  submitCodeHandler,
 );

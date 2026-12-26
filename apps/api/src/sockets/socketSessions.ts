@@ -50,6 +50,11 @@ export function disconnectUserSockets(
   return disconnected;
 }
 
+export function getUserSocketIds(userId: string): string[] {
+  const set = socketsByUser.get(userId);
+  return set ? [...set] : [];
+}
+
 export function clearUserSockets(): void {
   socketsByUser.clear();
 }

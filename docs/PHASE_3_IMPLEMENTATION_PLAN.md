@@ -1,6 +1,6 @@
 # Code Battle Arena — Phase 3 Implementation Plan (Competitive Battle Engine)
 
-> **Status:** Milestones M1 (committed `11d502e`) and M2 (implemented & verified, uncommitted) complete; M3–M5 pending approval (see `docs/PHASE_3_M2_FINAL_REPORT.md`)  
+> **Status:** Milestones M1 (`11d502e`), M2 (`3028c43`), and M3 (implemented & verified, uncommitted) complete; M4–M5 pending approval (see `docs/PHASE_3_M3_FINAL_REPORT.md`)  
 > **Baseline Checkpoint:** `f2d4bf346736619ceb8cbfb7aaf76af473746db3` (`main`, ahead of `origin/main` `eb4d2c8` by 1 local commit)  
 > **Scope:** Version 1 Core Competitive 1v1 Battle Engine (No Version 2 features)
 

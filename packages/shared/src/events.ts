@@ -1,4 +1,5 @@
 import type { ConnectionStatus, EndReason, MatchStatus } from './enums.js';
+import type { SubmissionSummaryDTO } from './types.js';
 
 export type RoomRole = 'HOST' | 'GUEST';
 
@@ -142,6 +143,14 @@ export interface ServerToClientEvents {
     finishedAt: string;
     players: RoomPlayerDTO[];
     state: RoomStateDTO;
+  }) => void;
+  'submission:queued': (payload: {
+    matchId: string;
+    submission: SubmissionSummaryDTO;
+  }) => void;
+  'submission:result': (payload: {
+    matchId: string;
+    submission: SubmissionSummaryDTO;
   }) => void;
   'match:error': (payload: SocketErrorPayload) => void;
 }

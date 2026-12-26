@@ -77,6 +77,25 @@ const envSchema = z
       .min(1)
       .max(60)
       .default(15),
+    JUDGE_PROVIDER: z.enum(['mock', 'judge0']).default('mock'),
+    JUDGE0_BASE_URL: z.string().url().optional(),
+    JUDGE0_API_KEY: z.string().optional(),
+    JUDGE0_AUTH_HEADER: z.string().default('X-Auth-Token'),
+    JUDGE0_PYTHON_LANG_ID: z.coerce.number().int().positive().default(71),
+    JUDGE0_CPP_LANG_ID: z.coerce.number().int().positive().default(54),
+    JUDGE_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+    JUDGE_MAX_QUEUE_SIZE: z.coerce.number().int().min(1).max(500).default(100),
+    JUDGE_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(30_000),
+    FINALIZATION_GRACE_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(120_000)
+      .default(30_000),
+    MAX_CODE_BYTES: z.coerce.number().int().min(1).max(262_144).default(65_536),
+    MAX_SUBMISSIONS_PER_MATCH: z.coerce.number().int().min(1).max(200).default(20),
+    RUN_COOLDOWN_MS: z.coerce.number().int().min(0).max(60_000).default(2000),
+    SUBMIT_COOLDOWN_MS: z.coerce.number().int().min(0).max(60_000).default(3000),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

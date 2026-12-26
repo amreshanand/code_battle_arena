@@ -1,4 +1,4 @@
-import type { Difficulty, Language } from './enums.js';
+import type { Difficulty, Language, Verdict } from './enums.js';
 
 export interface PaginationMeta {
   page: number;
@@ -82,4 +82,51 @@ export interface ProblemsListResponse {
 
 export interface ProblemDetailResponse {
   problem: PublicProblemDTO;
+}
+
+export interface RunCaseResultDTO {
+  orderIndex: number;
+  passed: boolean;
+  verdict: Verdict;
+  stdout: string | null;
+  expectedOutput: string;
+  stderr: string | null;
+  executionTime: number | null;
+  memoryUsed: number | null;
+}
+
+export interface RunCodeResponse {
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  cases: RunCaseResultDTO[];
+  executionTime: number | null;
+  memoryUsed: number | null;
+  errorMessage: string | null;
+}
+
+export interface SubmissionSummaryDTO {
+  id: string;
+  matchId: string;
+  userId: string;
+  language: Language;
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  sequenceNumber: number;
+  receivedAt: string;
+  judgedAt: string | null;
+  executionTime: number | null;
+  memoryUsed: number | null;
+  errorMessage: string | null;
+  isEligible: boolean;
+}
+
+export interface SubmitCodeResponse {
+  submission: SubmissionSummaryDTO;
+  deduplicated: boolean;
+}
+
+export interface MatchSubmissionsResponse {
+  submissions: SubmissionSummaryDTO[];
 }

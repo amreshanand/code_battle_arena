@@ -3,8 +3,10 @@ import type {
   MatchStatus,
   RoomPlayerDTO,
   RoomStateDTO,
+  SubmissionSummaryDTO,
 } from '@code-battle-arena/shared';
 import { getSocketServer, matchRoomName } from './presence.js';
+import { getUserSocketIds } from './socketSessions.js';
 
 export function emitRoomExpired(
   matchId: string,
@@ -86,4 +88,28 @@ export function emitMatchEnd(state: RoomStateDTO): void {
       players,
       state,
     });
+}
+
+export function emitSubmissionQueuedToUser(
+  userId: string,
+  matchId: string,
+  submission: SubmissionSummaryDTO,
+): void {
+  const io = getSocketServer();
+  if (!io) return;
+  for (const socketId of getUserSocketIds(userId)) {
+    io.to(socketId).emit('submission:queued', { matchId, submission });
+  }
+}
+
+export function emitSubmissionResultToUser(
+  userId: string,
+  matchId: string,
+  submission: SubmissionSummaryDTO,
+): void {
+  const io = getSocketServer();
+  if (!io) return;
+  for (const socketId of getUserSocketIds(userId)) {
+    io.to(socketId).emit('submission:result', { matchId, submission });
+  }
 }

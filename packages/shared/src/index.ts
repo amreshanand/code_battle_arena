@@ -4,3 +4,4 @@ export * from './events.js';
 export * from './schemas/auth.schema.js';
 export * from './schemas/room.schema.js';
 export * from './schemas/problem.schema.js';
+export * from './schemas/submission.schema.js';

@@ -8,6 +8,10 @@ import { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
+import {
+  evaluateMatchWinner,
+  recoverStalledSubmissions,
+} from '../judge/judge.service.js';
 import { expireStaleWaitingRooms } from '../../modules/matches/matches.service.js';
 import {
   emitMatchEnd,
@@ -218,6 +222,46 @@ export async function finalizeExpiredMatchIfDue(
       return null;
     }
 
+    // Drain grace window: if pre-deadline eligible submissions are still
+    // QUEUED/JUDGING within FINALIZATION_GRACE_MS, wait before timeout draw/win.
+    const pendingCount = await tx.submission.count({
+      where: {
+        matchId,
+        isEligible: true,
+        receivedAt: { lte: locked.endsAt },
+        verdict: { in: ['QUEUED', 'JUDGING'] },
+      },
+    });
+
+    if (pendingCount > 0) {
+      const matchMeta = await tx.match.findUnique({
+        where: { id: matchId },
+        select: { finalizingAt: true },
+      });
+      const finalizingAt = matchMeta?.finalizingAt ?? now;
+      if (!matchMeta?.finalizingAt) {
+        await tx.match.update({
+          where: { id: matchId },
+          data: { finalizingAt },
+        });
+      }
+      if (now.getTime() - finalizingAt.getTime() < env.FINALIZATION_GRACE_MS) {
+        return null;
+      }
+      // Drain grace expired: mark remaining pending submissions JUDGE_ERROR.
+      await tx.submission.updateMany({
+        where: {
+          matchId,
+          verdict: { in: ['QUEUED', 'JUDGING'] },
+        },
+        data: {
+          verdict: 'JUDGE_ERROR',
+          judgedAt: now,
+          errorMessage: 'Execution timed out at judge service. Please retry.',
+        },
+      });
+    }
+
     const players = await tx.matchPlayer.findMany({
       where: { matchId },
       select: { userId: true, bestPassed: true },
@@ -424,9 +468,16 @@ export async function reconcileMatches(now = new Date()): Promise<{
     select: { id: true },
   });
   for (const match of overdueLive) {
+    const winnerRes = await evaluateMatchWinner(match.id, now);
+    if (winnerRes.finalized) {
+      timedOut++;
+      continue;
+    }
     const res = await finalizeExpiredMatchIfDue(match.id, now);
     if (res.transitioned) timedOut++;
   }
+
+  await recoverStalledSubmissions(now);
 
   const graceCutoff = new Date(
     now.getTime() - env.MATCH_DISCONNECT_GRACE_SECONDS * 1000,

@@ -2,11 +2,21 @@ import type {
   ApiResponse,
   JoinByCodeInput,
   JoinByIdInput,
+  MatchSubmissionsResponse,
   ReadyToggleInput,
   RoomPreviewResponse,
   RoomResponse,
+  RunCodeInput,
+  RunCodeResponse,
+  SubmitCodeInput,
+  SubmitCodeResponse,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
+import {
+  listMySubmissions,
+  runSampleCode,
+  submitSolution,
+} from '../../services/judge/judge.service.js';
 import { emitMatchCountdown } from '../../sockets/emitters.js';
 import { getSocketServer, matchRoomName } from '../../sockets/presence.js';
 import { AppError } from '../../utils/errors.js';
@@ -189,6 +199,57 @@ export const readyRoomHandler: RequestHandler = async (req, res, next) => {
     const body: ApiResponse<RoomResponse> = {
       ok: true,
       data: { room: state },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const runCodeHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const input = req.body as RunCodeInput;
+    const result = await runSampleCode(matchId, userId, input);
+    const body: ApiResponse<RunCodeResponse> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const submitCodeHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const input = req.body as SubmitCodeInput;
+    const result = await submitSolution(matchId, userId, input);
+    const body: ApiResponse<SubmitCodeResponse> = {
+      ok: true,
+      data: result,
+    };
+    res.status(result.deduplicated ? 200 : 202).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listSubmissionsHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const submissions = await listMySubmissions(matchId, userId);
+    const body: ApiResponse<MatchSubmissionsResponse> = {
+      ok: true,
+      data: { submissions },
     };
     res.status(200).json(body);
   } catch (err) {
