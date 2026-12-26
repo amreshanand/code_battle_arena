@@ -7,6 +7,8 @@ export interface RoomPlayerDTO {
   username: string;
   role: RoomRole;
   isReady: boolean;
+  bestPassed: number;
+  bestTotal: number;
   connectionStatus: ConnectionStatus;
   disconnectedAt: string | null;
   joinedAt: string;
@@ -104,6 +106,42 @@ export interface ServerToClientEvents {
     matchId: string;
     status: MatchStatus;
     endReason: EndReason;
+  }) => void;
+  'match:countdown': (payload: {
+    matchId: string;
+    countdownEndsAt: string;
+    serverNow: string;
+    state: RoomStateDTO;
+  }) => void;
+  'match:start': (payload: {
+    matchId: string;
+    startedAt: string;
+    endsAt: string;
+    problemId: string;
+    serverNow: string;
+    state: RoomStateDTO;
+  }) => void;
+  'match:timer': (payload: {
+    matchId: string;
+    startedAt: string;
+    endsAt: string;
+    remainingMs: number;
+    serverNow: string;
+  }) => void;
+  'match:progress': (payload: {
+    matchId: string;
+    userId: string;
+    bestPassed: number;
+    bestTotal: number;
+  }) => void;
+  'match:end': (payload: {
+    matchId: string;
+    status: MatchStatus;
+    endReason: EndReason;
+    winnerId: string | null;
+    finishedAt: string;
+    players: RoomPlayerDTO[];
+    state: RoomStateDTO;
   }) => void;
   'match:error': (payload: SocketErrorPayload) => void;
 }

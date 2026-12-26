@@ -12,10 +12,14 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { prisma } from '../config/prisma.js';
 import {
-  expireStaleWaitingRooms,
   getRoomById,
   updatePlayerConnection,
 } from '../modules/matches/matches.service.js';
+import {
+  broadcastLiveTimers,
+  reconcileMatches,
+  startMatchIfCountdownElapsed,
+} from '../services/match-engine/matchEngine.js';
 import { AppError } from '../utils/errors.js';
 import { ACCESS_COOKIE_NAME, verifyAccessToken } from '../utils/tokens.js';
 import {
@@ -210,6 +214,20 @@ export function attachSocketServer(
         // Verify membership (and lazy expiry) before joining Socket.IO room
         let state = await getRoomById(matchId, user.id);
 
+        if (
+          state.status === 'COUNTDOWN' &&
+          state.countdownEndsAt &&
+          new Date(state.countdownEndsAt).getTime() <= now()
+        ) {
+          const started = await startMatchIfCountdownElapsed(
+            matchId,
+            new Date(now()),
+          );
+          if (started.state) {
+            state = started.state;
+          }
+        }
+
         await socket.join(matchRoomName(matchId));
         presenceRegistry.addSocket(matchId, user.id, socket.id);
 
@@ -313,7 +331,36 @@ export function attachSocketServer(
     });
   });
 
-  const sweepTimer = setInterval(async () => {
+  let isSweeping = false;
+  let lastTimerBroadcastMs = 0;
+
+  // 1s lifecycle tick ensures countdown completion and match expiration run
+  // promptly without spawning per-match in-memory timeouts that drift on restart.
+  const lifecycleTimer = setInterval(async () => {
+    if (isSweeping) return;
+    isSweeping = true;
+    try {
+      const currentTimeMs = now();
+      const currentTime = new Date(currentTimeMs);
+
+      await reconcileMatches(currentTime);
+
+      if (
+        currentTimeMs - lastTimerBroadcastMs >=
+        env.MATCH_TIMER_HEARTBEAT_SECONDS * 1000
+      ) {
+        await broadcastLiveTimers(currentTime);
+        lastTimerBroadcastMs = currentTimeMs;
+      }
+    } catch (err) {
+      logger.error({ err }, 'Match lifecycle tick failed');
+    } finally {
+      isSweeping = false;
+    }
+  }, 1000);
+  lifecycleTimer.unref();
+
+  const sweepTimer = setInterval(() => {
     try {
       const currentTime = now();
       for (const socket of io.sockets.sockets.values()) {
@@ -325,24 +372,18 @@ export function attachSocketServer(
           socket.disconnect(true);
         }
       }
-
-      const expired = await expireStaleWaitingRooms();
-      for (const item of expired) {
-        io.to(matchRoomName(item.id)).emit('room:expired', {
-          matchId: item.id,
-          status: item.status,
-          endReason: item.endReason,
-        });
-      }
     } catch (err) {
-      logger.error({ err }, 'Room expiry / socket sweep failed');
+      logger.error({ err }, 'Socket auth sweep failed');
     }
   }, 30_000);
   sweepTimer.unref();
 
   return {
     io,
-    stopExpirySweep: () => clearInterval(sweepTimer),
+    stopExpirySweep: () => {
+      clearInterval(lifecycleTimer);
+      clearInterval(sweepTimer);
+    },
     waitForSocketTasks: async () => {
       while (inFlightTasks.size > 0) {
         await Promise.allSettled([...inFlightTasks]);

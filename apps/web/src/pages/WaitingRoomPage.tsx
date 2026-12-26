@@ -52,6 +52,7 @@ export function WaitingRoomPage() {
   const stayButtonRef = useRef<HTMLButtonElement | null>(null);
   const leaveTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const unsubscribeTimerRef = useRef<{ matchId: string; id: number } | null>(null);
 
   useEffect(() => {
     if (!showLeaveConfirm) return;
@@ -125,6 +126,15 @@ export function WaitingRoomPage() {
 
     let cancelled = false;
     const socket = getAppSocket();
+
+    // Cancel any pending unmount unsubscribe if React StrictMode remounts immediately.
+    if (
+      unsubscribeTimerRef.current &&
+      unsubscribeTimerRef.current.matchId === matchId
+    ) {
+      window.clearTimeout(unsubscribeTimerRef.current.id);
+      unsubscribeTimerRef.current = null;
+    }
 
     const loadInitial = async () => {
       setIsLoading(true);
@@ -240,8 +250,6 @@ export function WaitingRoomPage() {
           ? { ...prev, status: payload.status, endReason: payload.endReason }
           : prev,
       );
-      // Refresh authoritative state so countdown, actions, and player data
-      // reflect the terminal room consistently.
       void roomsApi
         .getById(matchId)
         .then((data) => {
@@ -250,6 +258,45 @@ export function WaitingRoomPage() {
         .catch(() => {
           // Local status patch above remains the fallback.
         });
+    };
+
+    const handleMatchCountdown = (payload: {
+      matchId: string;
+      state: RoomStateDTO;
+    }) => {
+      if (payload.matchId === matchId) applyRoomState(payload.state);
+    };
+
+    const handleMatchStart = (payload: {
+      matchId: string;
+      state: RoomStateDTO;
+    }) => {
+      if (payload.matchId === matchId) applyRoomState(payload.state);
+    };
+
+    const handleMatchTimer = (payload: {
+      matchId: string;
+      startedAt: string;
+      endsAt: string;
+      serverNow: string;
+    }) => {
+      if (payload.matchId !== matchId) return;
+      const serverTime = new Date(payload.serverNow).getTime();
+      if (!Number.isNaN(serverTime)) {
+        setServerOffsetMs(serverTime - Date.now());
+      }
+      setRoom((prev) =>
+        prev
+          ? { ...prev, startedAt: payload.startedAt, endsAt: payload.endsAt }
+          : prev,
+      );
+    };
+
+    const handleMatchEnd = (payload: {
+      matchId: string;
+      state: RoomStateDTO;
+    }) => {
+      if (payload.matchId === matchId) applyRoomState(payload.state);
     };
 
     socket.on('connect', handleConnect);
@@ -262,6 +309,10 @@ export function WaitingRoomPage() {
     socket.on('room:ready-state', handleReadyState);
     socket.on('room:presence', handlePresence);
     socket.on('room:expired', handleExpired);
+    socket.on('match:countdown', handleMatchCountdown);
+    socket.on('match:start', handleMatchStart);
+    socket.on('match:timer', handleMatchTimer);
+    socket.on('match:end', handleMatchEnd);
 
     if (socket.connected) {
       handleConnect();
@@ -271,7 +322,13 @@ export function WaitingRoomPage() {
 
     return () => {
       cancelled = true;
-      socket.emit('room:unsubscribe', { matchId });
+      const pendingUnsubscribe = window.setTimeout(() => {
+        socket.emit('room:unsubscribe', { matchId });
+        if (unsubscribeTimerRef.current?.id === pendingUnsubscribe) {
+          unsubscribeTimerRef.current = null;
+        }
+      }, 0);
+      unsubscribeTimerRef.current = { matchId, id: pendingUnsubscribe };
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
       socket.off('connect_error', handleConnectError);
@@ -282,6 +339,10 @@ export function WaitingRoomPage() {
       socket.off('room:ready-state', handleReadyState);
       socket.off('room:presence', handlePresence);
       socket.off('room:expired', handleExpired);
+      socket.off('match:countdown', handleMatchCountdown);
+      socket.off('match:start', handleMatchStart);
+      socket.off('match:timer', handleMatchTimer);
+      socket.off('match:end', handleMatchEnd);
     };
   }, [matchId, applyRoomState]);
 
@@ -400,6 +461,14 @@ export function WaitingRoomPage() {
   }
 
   const isWaiting = room.status === 'WAITING' && msUntilExpiry > 0;
+  const isCountdown = room.status === 'COUNTDOWN';
+  const isLive = room.status === 'LIVE';
+  const isActiveLobby = isWaiting || isCountdown;
+  const isTerminal =
+    room.status === 'EXPIRED' ||
+    room.status === 'CANCELLED' ||
+    room.status === 'FINISHED' ||
+    (room.status === 'WAITING' && msUntilExpiry <= 0);
 
   return (
     <div className="min-h-screen bg-canvas text-slate-100">
@@ -490,7 +559,7 @@ export function WaitingRoomPage() {
           </div>
         )}
 
-        {!isWaiting && (
+        {isTerminal && (
           <div
             role="status"
             className="mt-5 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-amber-200"
@@ -522,14 +591,39 @@ export function WaitingRoomPage() {
         <section className="mt-6 rounded-lg border border-border-subtle bg-surface p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              {!isWaiting ? (
+              {isTerminal ? (
                 <p className="text-sm font-medium text-slate-200">
                   This waiting room is closed.
                 </p>
-              ) : room.bothReady ? (
+              ) : isLive ? (
+                <div className="flex items-center gap-2 text-sm font-medium text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Both players are ready. Match is LIVE (
+                  {formatCountdown(
+                    room.endsAt
+                      ? new Date(room.endsAt).getTime() - (nowMs + serverOffsetMs)
+                      : 0,
+                  )}{' '}
+                  remaining).
+                </div>
+              ) : isCountdown || room.bothReady ? (
                 <div className="flex items-center gap-2 text-sm font-medium text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   Both players are ready.
+                  {room.countdownEndsAt && (
+                    <span className="font-mono text-xs text-accent">
+                      Starting in{' '}
+                      {Math.max(
+                        0,
+                        Math.ceil(
+                          (new Date(room.countdownEndsAt).getTime() -
+                            (nowMs + serverOffsetMs)) /
+                            1000,
+                        ),
+                      )}
+                      s...
+                    </span>
+                  )}
                 </div>
               ) : (
                 <p className="text-sm font-medium text-slate-200">
@@ -539,16 +633,18 @@ export function WaitingRoomPage() {
                 </p>
               )}
               <p className="mt-1 text-xs text-slate-400">
-                {!isWaiting
+                {isTerminal
                   ? 'Return to your dashboard to create or join another room.'
-                  : room.bothReady
-                    ? 'Live battle countdown, problems, and editor execution arrive in the next phase.'
-                    : 'Share the invite code or link above with your opponent.'}
+                  : isLive
+                    ? 'Server timer is running. The coding editor arrives in Milestone M4.'
+                    : isCountdown || room.bothReady
+                      ? 'You can still unready or leave before the countdown finishes.'
+                      : 'Share the invite code or link above with your opponent.'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              {isWaiting && currentPlayer && (
+              {isActiveLobby && currentPlayer && (
                 <Button
                   type="button"
                   variant={currentPlayer.isReady ? 'secondary' : 'primary'}
@@ -560,7 +656,7 @@ export function WaitingRoomPage() {
                 </Button>
               )}
 
-              {isWaiting ? (
+              {isActiveLobby ? (
                 <Button
                   ref={leaveTriggerRef}
                   type="button"
@@ -660,8 +756,8 @@ function PlayerSlotCard({
 
   return (
     <div className="flex min-h-[168px] flex-col justify-between rounded-lg border border-border-strong bg-surface p-6">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs uppercase text-slate-400">
               {label}
@@ -678,13 +774,13 @@ function PlayerSlotCard({
               </span>
             )}
           </div>
-          <p className="mt-2.5 font-mono text-lg font-semibold text-white">
+          <p className="mt-2.5 break-all font-mono text-lg font-semibold text-white">
             {player.username}
           </p>
         </div>
 
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
             isConnected
               ? 'border-success/30 bg-success/10 text-emerald-300'
               : 'border-warning/30 bg-warning/10 text-amber-300'

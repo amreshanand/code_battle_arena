@@ -33,6 +33,8 @@ function toRoomStateDTO(match: MatchWithPlayers): RoomStateDTO {
     username: p.user.username,
     role: p.userId === match.hostId ? 'HOST' : 'GUEST',
     isReady: p.isReady,
+    bestPassed: p.bestPassed,
+    bestTotal: p.bestTotal,
     connectionStatus: p.connectionStatus,
     disconnectedAt: p.disconnectedAt ? p.disconnectedAt.toISOString() : null,
     joinedAt: p.joinedAt.toISOString(),
@@ -722,13 +724,13 @@ export async function updatePlayerConnection(
 
   // Single conditional UPDATE avoids read-then-write races and only stamps
   // disconnectedAt on an actual CONNECTED -> DISCONNECTED transition.
-  // Presence is scoped to WAITING rooms; Phase 7 owns LIVE presence/forfeits.
+  // Never mutates presence on terminal rooms (EXPIRED / CANCELLED / FINISHED).
   const changed = await prisma.matchPlayer.updateMany({
     where: {
       matchId,
       userId,
       connectionStatus: { not: connectionStatus },
-      match: { status: 'WAITING' },
+      match: { status: { in: ['WAITING', 'COUNTDOWN', 'LIVE'] } },
     },
     data: {
       connectionStatus,

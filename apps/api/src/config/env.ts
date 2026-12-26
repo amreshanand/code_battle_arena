@@ -65,6 +65,18 @@ const envSchema = z
     ROOM_WAITING_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
     MATCH_COUNTDOWN_SECONDS: z.coerce.number().int().min(1).max(30).default(5),
     MATCH_DURATION_MINUTES: z.coerce.number().int().min(1).max(180).default(15),
+    MATCH_DISCONNECT_GRACE_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(600)
+      .default(60),
+    MATCH_TIMER_HEARTBEAT_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(60)
+      .default(15),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

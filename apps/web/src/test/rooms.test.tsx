@@ -113,6 +113,8 @@ function makeRoom(overrides: Partial<RoomStateDTO> = {}): RoomStateDTO {
         username: mockUser.username,
         role: 'HOST',
         isReady: false,
+        bestPassed: 0,
+        bestTotal: 0,
         connectionStatus: 'CONNECTED',
         disconnectedAt: null,
         joinedAt: now,

@@ -7,6 +7,7 @@ import type {
   RoomResponse,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
+import { emitMatchCountdown } from '../../sockets/emitters.js';
 import { getSocketServer, matchRoomName } from '../../sockets/presence.js';
 import { AppError } from '../../utils/errors.js';
 import {
@@ -180,6 +181,10 @@ export const readyRoomHandler: RequestHandler = async (req, res, next) => {
         bothReady: state.bothReady,
         state,
       });
+
+    if (state.status === 'COUNTDOWN' && state.countdownEndsAt) {
+      emitMatchCountdown(state);
+    }
 
     const body: ApiResponse<RoomResponse> = {
       ok: true,
