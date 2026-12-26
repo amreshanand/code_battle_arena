@@ -124,6 +124,7 @@ model Match {
   countdownEndsAt   DateTime?
   startedAt         DateTime?
   endsAt            DateTime?
+  finalizingAt      DateTime?
   finishedAt        DateTime?
   winnerId          String?
   createdAt         DateTime    @default(now())
@@ -172,15 +173,19 @@ model Submission {
   sequenceNumber Int
   receivedAt     DateTime  @default(now())
   judgedAt       DateTime?
-  executionTime  Int?
-  memoryUsed     Int?
-  errorMessage   String?   @db.Text
-  isEligible     Boolean   @default(true)
+  executionTime   Int?
+  memoryUsed      Int?
+  errorMessage    String?   @db.Text
+  isEligible      Boolean   @default(true)
+  clientRequestId String?   @db.VarChar(64)
+  judgeAttempts   Int       @default(0)
+  dispatchedAt    DateTime?
 
   match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([matchId, sequenceNumber])
+  @@unique([matchId, userId, clientRequestId])
   @@index([matchId, verdict, sequenceNumber])
   @@index([matchId, userId, receivedAt])
 }

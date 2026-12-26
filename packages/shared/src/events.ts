@@ -18,7 +18,13 @@ export interface RoomStateDTO {
   status: MatchStatus;
   endReason: EndReason | null;
   hostId: string;
+  problemId: string | null;
   waitingExpiresAt: string;
+  countdownEndsAt: string | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  finishedAt: string | null;
+  winnerId: string | null;
   createdAt: string;
   serverNow: string;
   maxPlayers: 2;

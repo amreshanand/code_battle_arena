@@ -63,6 +63,8 @@ const envSchema = z
       .default(900_000),
     RATE_LIMIT_SOCKET_MAX: z.coerce.number().int().min(1).default(120),
     ROOM_WAITING_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
+    MATCH_COUNTDOWN_SECONDS: z.coerce.number().int().min(1).max(30).default(5),
+    MATCH_DURATION_MINUTES: z.coerce.number().int().min(1).max(180).default(15),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

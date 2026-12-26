@@ -47,7 +47,15 @@ function toRoomStateDTO(match: MatchWithPlayers): RoomStateDTO {
     status: match.status,
     endReason: match.endReason,
     hostId: match.hostId,
+    problemId: match.problemId,
     waitingExpiresAt: match.waitingExpiresAt.toISOString(),
+    countdownEndsAt: match.countdownEndsAt
+      ? match.countdownEndsAt.toISOString()
+      : null,
+    startedAt: match.startedAt ? match.startedAt.toISOString() : null,
+    endsAt: match.endsAt ? match.endsAt.toISOString() : null,
+    finishedAt: match.finishedAt ? match.finishedAt.toISOString() : null,
+    winnerId: match.winnerId,
     createdAt: match.createdAt.toISOString(),
     serverNow: new Date().toISOString(),
     maxPlayers: MAX_PLAYERS,
@@ -245,6 +253,7 @@ type LockedMatchRow = {
   roomCode: string;
   status: MatchStatus;
   waitingExpiresAt: Date;
+  countdownEndsAt: Date | null;
   hostId: string;
 };
 
@@ -260,13 +269,13 @@ async function joinRoomInternal(
     const rows =
       lookup.type === 'id'
         ? await tx.$queryRaw<LockedMatchRow[]>`
-            SELECT id, "roomCode", status, "waitingExpiresAt", "hostId"
+            SELECT id, "roomCode", status, "waitingExpiresAt", "countdownEndsAt", "hostId"
             FROM "Match"
             WHERE id = ${lookup.id}
             FOR UPDATE
           `
         : await tx.$queryRaw<LockedMatchRow[]>`
-            SELECT id, "roomCode", status, "waitingExpiresAt", "hostId"
+            SELECT id, "roomCode", status, "waitingExpiresAt", "countdownEndsAt", "hostId"
             FROM "Match"
             WHERE "roomCode" = ${lookup.roomCode}
             FOR UPDATE
@@ -400,7 +409,7 @@ export async function leaveRoom(
 ): Promise<{ state: RoomStateDTO; newHostId: string | null }> {
   const result = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<LockedMatchRow[]>`
-      SELECT id, "roomCode", status, "waitingExpiresAt", "hostId"
+      SELECT id, "roomCode", status, "waitingExpiresAt", "countdownEndsAt", "hostId"
       FROM "Match"
       WHERE id = ${matchId}
       FOR UPDATE
@@ -411,16 +420,17 @@ export async function leaveRoom(
       return { outcome: 'NOT_FOUND' as const };
     }
 
+    const now = new Date();
     if (
       locked.status === 'WAITING' &&
-      locked.waitingExpiresAt.getTime() <= Date.now()
+      locked.waitingExpiresAt.getTime() <= now.getTime()
     ) {
       await tx.match.update({
         where: { id: locked.id, status: 'WAITING' },
         data: {
           status: 'EXPIRED',
           endReason: 'ROOM_EXPIRED',
-          finishedAt: new Date(),
+          finishedAt: now,
         },
       });
       return { outcome: 'EXPIRED' as const, matchId: locked.id };
@@ -435,7 +445,12 @@ export async function leaveRoom(
       return { outcome: 'NOT_MEMBER' as const };
     }
 
-    if (locked.status !== 'WAITING') {
+    const isRevertibleCountdown =
+      locked.status === 'COUNTDOWN' &&
+      locked.countdownEndsAt !== null &&
+      locked.countdownEndsAt.getTime() > now.getTime();
+
+    if (locked.status !== 'WAITING' && !isRevertibleCountdown) {
       return { outcome: 'NOT_LEAVABLE' as const };
     }
 
@@ -458,16 +473,27 @@ export async function leaveRoom(
         data: {
           status: 'CANCELLED',
           endReason: 'CANCELLED',
-          finishedAt: new Date(),
+          countdownEndsAt: null,
+          problemId: null,
+          finishedAt: now,
         },
       });
     } else {
       const nextPlayer = remaining[0]!;
+      const updateData: Prisma.MatchUpdateInput = {};
       if (locked.hostId === userId) {
         newHostId = nextPlayer.userId;
+        updateData.host = { connect: { id: newHostId } };
+      }
+      if (locked.status === 'COUNTDOWN') {
+        updateData.status = 'WAITING';
+        updateData.countdownEndsAt = null;
+        updateData.problem = { disconnect: true };
+      }
+      if (Object.keys(updateData).length > 0) {
         await tx.match.update({
           where: { id: matchId },
-          data: { hostId: newHostId },
+          data: updateData,
         });
       }
       await tx.matchPlayer.updateMany({
@@ -519,7 +545,7 @@ export async function setPlayerReady(
 ): Promise<{ state: RoomStateDTO; isReady: boolean }> {
   const result = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<LockedMatchRow[]>`
-      SELECT id, "roomCode", status, "waitingExpiresAt", "hostId"
+      SELECT id, "roomCode", status, "waitingExpiresAt", "countdownEndsAt", "hostId"
       FROM "Match"
       WHERE id = ${matchId}
       FOR UPDATE
@@ -530,16 +556,17 @@ export async function setPlayerReady(
       return { outcome: 'NOT_FOUND' as const };
     }
 
+    const now = new Date();
     if (
       locked.status === 'WAITING' &&
-      locked.waitingExpiresAt.getTime() <= Date.now()
+      locked.waitingExpiresAt.getTime() <= now.getTime()
     ) {
       await tx.match.update({
         where: { id: locked.id, status: 'WAITING' },
         data: {
           status: 'EXPIRED',
           endReason: 'ROOM_EXPIRED',
-          finishedAt: new Date(),
+          finishedAt: now,
         },
       });
       return { outcome: 'EXPIRED' as const, matchId: locked.id };
@@ -554,16 +581,91 @@ export async function setPlayerReady(
       return { outcome: 'NOT_MEMBER' as const };
     }
 
-    if (locked.status !== 'WAITING') {
+    const isActiveCountdown =
+      locked.status === 'COUNTDOWN' &&
+      locked.countdownEndsAt !== null &&
+      locked.countdownEndsAt.getTime() > now.getTime();
+
+    if (locked.status !== 'WAITING' && !isActiveCountdown) {
       return { outcome: 'INVALID_STATE' as const };
     }
 
     const nextReady = explicitReady ?? !membership.isReady;
 
+    if (locked.status === 'COUNTDOWN') {
+      if (nextReady) {
+        const current = await tx.match.findUniqueOrThrow({
+          where: { id: matchId },
+          include: MATCH_INCLUDE,
+        });
+        return {
+          outcome: 'UPDATED' as const,
+          state: toRoomStateDTO(current),
+          isReady: true,
+        };
+      }
+
+      // Reverting COUNTDOWN -> WAITING clears problemId and countdownEndsAt
+      // so players cannot peek/re-roll problems via unready cycling.
+      await tx.matchPlayer.update({
+        where: { id: membership.id },
+        data: { isReady: false },
+      });
+      await tx.match.update({
+        where: { id: matchId, status: 'COUNTDOWN' },
+        data: {
+          status: 'WAITING',
+          countdownEndsAt: null,
+          problemId: null,
+        },
+      });
+
+      const reverted = await tx.match.findUniqueOrThrow({
+        where: { id: matchId },
+        include: MATCH_INCLUDE,
+      });
+      return {
+        outcome: 'UPDATED' as const,
+        state: toRoomStateDTO(reverted),
+        isReady: false,
+      };
+    }
+
     await tx.matchPlayer.update({
       where: { id: membership.id },
       data: { isReady: nextReady },
     });
+
+    const playersAfter = await tx.matchPlayer.findMany({
+      where: { matchId },
+      select: { isReady: true },
+    });
+
+    const shouldStartCountdown =
+      playersAfter.length === MAX_PLAYERS &&
+      playersAfter.every((p) => p.isReady);
+
+    if (shouldStartCountdown) {
+      const picked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Problem" ORDER BY random() LIMIT 1
+      `;
+      const selectedProblem = picked[0];
+      if (!selectedProblem) {
+        return { outcome: 'NO_PROBLEMS' as const };
+      }
+
+      const countdownEndsAt = new Date(
+        now.getTime() + env.MATCH_COUNTDOWN_SECONDS * 1000,
+      );
+      await tx.match.update({
+        where: { id: matchId, status: 'WAITING' },
+        data: {
+          status: 'COUNTDOWN',
+          problemId: selectedProblem.id,
+          countdownEndsAt,
+        },
+      });
+    }
 
     const updated = await tx.match.findUniqueOrThrow({
       where: { id: matchId },
@@ -593,7 +695,13 @@ export async function setPlayerReady(
       throw new AppError(
         409,
         'ROOM_INVALID_STATE',
-        'Ready state can only be changed while waiting',
+        'Ready state can only be changed while waiting or during countdown',
+      );
+    case 'NO_PROBLEMS':
+      throw new AppError(
+        503,
+        'NO_PROBLEMS_AVAILABLE',
+        'No coding problems are available right now',
       );
     case 'UPDATED':
       return { state: result.state, isReady: result.isReady };

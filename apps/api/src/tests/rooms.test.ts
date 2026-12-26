@@ -222,11 +222,17 @@ describe('Private 1v1 Rooms REST & Socket.IO', () => {
       .send({ isReady: true })
       .expect(200);
     expect(r2.body.data.room.bothReady).toBe(true);
+    expect(r2.body.data.room.status).toBe('COUNTDOWN');
+    expect(r2.body.data.room.problemId).toBeTruthy();
+    expect(r2.body.data.room.countdownEndsAt).toBeTruthy();
 
-    // Host Alice leaves -> Bob becomes HOST and ready state resets
+    // Host Alice leaves during active countdown -> reverts to WAITING, Bob becomes HOST and ready resets
     const leave1 = await alice.agent
       .post(`/api/matches/${room.id}/leave`)
       .expect(200);
+    expect(leave1.body.data.room.status).toBe('WAITING');
+    expect(leave1.body.data.room.problemId).toBeNull();
+    expect(leave1.body.data.room.countdownEndsAt).toBeNull();
     expect(leave1.body.data.room.hostId).toBe(bob.user.id);
     expect(leave1.body.data.room.players).toHaveLength(1);
     expect(leave1.body.data.room.players[0]?.isReady).toBe(false);

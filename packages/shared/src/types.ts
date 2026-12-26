@@ -1,3 +1,5 @@
+import type { Difficulty, Language } from './enums.js';
+
 export interface PaginationMeta {
   page: number;
   pageSize: number;
@@ -40,4 +42,44 @@ export interface HealthResponse {
   status: 'ok' | 'degraded';
   database: 'connected' | 'disconnected';
   timestamp: string;
+}
+
+export interface ProblemExampleDTO {
+  input: string;
+  output: string;
+  explanation?: string;
+}
+
+export interface PublicTestCaseDTO {
+  orderIndex: number;
+  input: string;
+  expectedOutput: string;
+}
+
+export interface ProblemSummaryDTO {
+  id: string;
+  slug: string;
+  title: string;
+  difficulty: Difficulty;
+  timeLimitMs: number;
+  memoryLimitMb: number;
+  supportedLanguages: Language[];
+}
+
+export interface PublicProblemDTO extends ProblemSummaryDTO {
+  statement: string;
+  inputFormat: string;
+  outputFormat: string;
+  constraints: string;
+  starterCode: Record<Language, string>;
+  examples: ProblemExampleDTO[];
+  sampleTestCases: PublicTestCaseDTO[];
+}
+
+export interface ProblemsListResponse {
+  problems: ProblemSummaryDTO[];
+}
+
+export interface ProblemDetailResponse {
+  problem: PublicProblemDTO;
 }
