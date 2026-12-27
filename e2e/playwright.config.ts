@@ -27,6 +27,9 @@ export default defineConfig({
       url: 'http://localhost:4000/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
+      env: {
+        RATE_LIMIT_AUTH_MAX: process.env.RATE_LIMIT_AUTH_MAX ?? '200',
+      },
     },
     {
       name: 'web',
