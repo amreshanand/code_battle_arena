@@ -89,6 +89,20 @@ export function clearJudgeCooldowns(): void {
   submitCooldowns.clear();
 }
 
+const COOLDOWN_PRUNE_THRESHOLD = 250;
+
+function pruneExpiredCooldowns(
+  map: Map<string, number>,
+  cooldownMs: number,
+  now: number,
+): void {
+  for (const [key, lastAt] of map.entries()) {
+    if (now - lastAt >= cooldownMs) {
+      map.delete(key);
+    }
+  }
+}
+
 function enforceCooldown(
   map: Map<string, number>,
   userId: string,
@@ -98,6 +112,9 @@ function enforceCooldown(
 ): void {
   if (cooldownMs <= 0) return;
   const now = Date.now();
+  if (map.size >= COOLDOWN_PRUNE_THRESHOLD) {
+    pruneExpiredCooldowns(map, cooldownMs, now);
+  }
   const lastAt = map.get(userId);
   if (lastAt !== undefined && now - lastAt < cooldownMs) {
     throw new AppError(

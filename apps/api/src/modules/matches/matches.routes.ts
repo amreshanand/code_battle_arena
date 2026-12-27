@@ -9,7 +9,10 @@ import {
 } from '@code-battle-arena/shared';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
-import { roomRateLimiter } from '../../middleware/rateLimit.js';
+import {
+  judgeRateLimiter,
+  roomRateLimiter,
+} from '../../middleware/rateLimit.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
   createRoomHandler,
@@ -86,7 +89,7 @@ matchesRouter.get(
 
 matchesRouter.post(
   '/:id/run',
-  roomRateLimiter,
+  judgeRateLimiter,
   validateParams(matchIdParamSchema),
   validateBody(runCodeSchema),
   runCodeHandler,
@@ -94,7 +97,7 @@ matchesRouter.post(
 
 matchesRouter.post(
   '/:id/submit',
-  roomRateLimiter,
+  judgeRateLimiter,
   validateParams(matchIdParamSchema),
   validateBody(submitCodeSchema),
   submitCodeHandler,

@@ -13,7 +13,7 @@ const booleanFromEnv = z
   .enum(['true', 'false'])
   .transform((value) => value === 'true');
 
-const envSchema = z
+export const envSchema = z
   .object({
     NODE_ENV: z
       .enum(['development', 'test', 'production'])
@@ -56,6 +56,12 @@ const envSchema = z
       .min(1000)
       .default(900_000),
     RATE_LIMIT_ROOM_MAX: z.coerce.number().int().min(1).default(60),
+    RATE_LIMIT_JUDGE_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(60_000),
+    RATE_LIMIT_JUDGE_MAX: z.coerce.number().int().min(1).default(30),
     RATE_LIMIT_SOCKET_WINDOW_MS: z.coerce
       .number()
       .int()
@@ -113,6 +119,21 @@ const envSchema = z
           message: 'BCRYPT_ROUNDS must be at least 10 in production',
         });
       }
+      if (data.JUDGE_PROVIDER === 'mock') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['JUDGE_PROVIDER'],
+          message:
+            'JUDGE_PROVIDER cannot be "mock" in production; configure isolated Judge0',
+        });
+      }
+    }
+    if (data.JUDGE_PROVIDER === 'judge0' && !data.JUDGE0_BASE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JUDGE0_BASE_URL'],
+        message: 'JUDGE0_BASE_URL is required when JUDGE_PROVIDER=judge0',
+      });
     }
     if (data.COOKIE_SAME_SITE === 'none' && data.COOKIE_SECURE === false) {
       ctx.addIssue({
