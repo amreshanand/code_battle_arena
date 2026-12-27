@@ -1,0 +1,82 @@
+# HARDENED, ISOLATED JUDGE0 CE TEMPLATE (Dedicated Linux VPS ONLY)
+#
+# CRITICAL SECURITY REQUIREMENTS:
+# 1. Deploy on a SEPARATE Linux host from the API server and PostgreSQL DB.
+# 2. NEVER bind port 2358 to 0.0.0.0 publicly — bind to 127.0.0.1 or a private VPC interface
+#    and front with TLS + firewall allowlist permitting ONLY the API server IP.
+# 3. Block outbound traffic from sandboxed containers to private RFC1918 subnets
+#    and cloud metadata endpoints (169.254.169.254) using host iptables/nftables.
+# 4. Set strong random values for AUTH_TOKEN, POSTGRES_PASSWORD, and REDIS_PASSWORD.
+#    Never commit real secrets.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "3"
+
+services:
+  server:
+    image: judge0/judge0:1.13.1
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    ports:
+      # Bind strictly to loopback; expose only via private VPC / TLS reverse proxy
+      - "127.0.0.1:2358:2358"
+    privileged: true
+    restart: always
+    environment:
+      AUTHN_HEADER: X-Auth-Token
+      AUTHN_TOKEN: ${JUDGE0_API_KEY:?JUDGE0_API_KEY must be set}
+      ENABLE_NETWORK: "false"
+      CPU_TIME_LIMIT: "2"
+      WALL_TIME_LIMIT: "5"
+      MEMORY_LIMIT: "262144"
+      MAX_PROCESSES_AND_OR_THREADS: "32"
+      MAX_FILE_SIZE: "1024"
+    depends_on:
+      - db
+      - redis
+    logging: *default-logging
+
+  workers:
+    image: judge0/judge0:1.13.1
+    command: ["./scripts/workers"]
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    privileged: true
+    restart: always
+    environment:
+      AUTHN_HEADER: X-Auth-Token
+      AUTHN_TOKEN: ${JUDGE0_API_KEY:?JUDGE0_API_KEY must be set}
+      ENABLE_NETWORK: "false"
+      CPU_TIME_LIMIT: "2"
+      WALL_TIME_LIMIT: "5"
+      MEMORY_LIMIT: "262144"
+      MAX_PROCESSES_AND_OR_THREADS: "32"
+      MAX_FILE_SIZE: "1024"
+    depends_on:
+      - db
+      - redis
+    logging: *default-logging
+
+  db:
+    image: postgres:16.2-alpine
+    env_file: judge0.conf
+    volumes:
+      - judge0_db_data:/var/lib/postgresql/data
+    restart: always
+    logging: *default-logging
+
+  redis:
+    image: redis:7.2.4-alpine
+    command: [
+      "bash", "-c",
+      'docker-entrypoint.sh --appendonly no --requirepass "$$REDIS_PASSWORD"'
+    ]
+    env_file: judge0.conf
+    restart: always
+    logging: *default-logging
+
+volumes:
+  judge0_db_data:

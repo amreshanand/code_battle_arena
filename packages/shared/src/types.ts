@@ -41,6 +41,7 @@ export interface AuthSessionResponse {
 export interface HealthResponse {
   status: 'ok' | 'degraded';
   database: 'connected' | 'disconnected';
+  judgeProvider: 'mock' | 'judge0';
   timestamp: string;
 }
 

@@ -1,5 +1,6 @@
 import type { ApiResponse, HealthResponse } from '@code-battle-arena/shared';
 import { Router } from 'express';
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 
 export const healthRouter = Router();
@@ -12,6 +13,7 @@ healthRouter.get('/', async (_req, res) => {
       data: {
         status: 'ok',
         database: 'connected',
+        judgeProvider: env.JUDGE_PROVIDER,
         timestamp: new Date().toISOString(),
       },
     };
@@ -22,6 +24,7 @@ healthRouter.get('/', async (_req, res) => {
       data: {
         status: 'degraded',
         database: 'disconnected',
+        judgeProvider: env.JUDGE_PROVIDER,
         timestamp: new Date().toISOString(),
       },
     };
