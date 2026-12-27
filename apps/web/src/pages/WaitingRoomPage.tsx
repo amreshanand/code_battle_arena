@@ -644,6 +644,14 @@ export function WaitingRoomPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {isLive && (
+                <Link to={`/battle/${room.id}`}>
+                  <Button type="button" variant="primary">
+                    Enter battle
+                  </Button>
+                </Link>
+              )}
+
               {isActiveLobby && currentPlayer && (
                 <Button
                   type="button"
