@@ -13,6 +13,7 @@ import { roomRateLimiter } from '../../middleware/rateLimit.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
   createRoomHandler,
+  getMatchResultsHandler,
   getRoomHandler,
   joinRoomByCodeHandler,
   joinRoomByIdHandler,
@@ -69,6 +70,12 @@ matchesRouter.post(
   validateParams(matchIdParamSchema),
   validateBody(readyToggleSchema),
   readyRoomHandler,
+);
+
+matchesRouter.get(
+  '/:id/results',
+  validateParams(matchIdParamSchema),
+  getMatchResultsHandler,
 );
 
 matchesRouter.get(

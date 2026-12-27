@@ -2,6 +2,7 @@ import type {
   ApiResponse,
   JoinByCodeInput,
   JoinByIdInput,
+  MatchResultsResponse,
   MatchSubmissionsResponse,
   ReadyToggleInput,
   RoomPreviewResponse,
@@ -22,6 +23,7 @@ import { getSocketServer, matchRoomName } from '../../sockets/presence.js';
 import { AppError } from '../../utils/errors.js';
 import {
   createRoom,
+  getMatchResults,
   getRoomById,
   getRoomPreviewByCode,
   joinRoomByCode,
@@ -250,6 +252,25 @@ export const listSubmissionsHandler: RequestHandler = async (
     const body: ApiResponse<MatchSubmissionsResponse> = {
       ok: true,
       data: { submissions },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getMatchResultsHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const result = await getMatchResults(matchId, userId);
+    const body: ApiResponse<MatchResultsResponse> = {
+      ok: true,
+      data: { result },
     };
     res.status(200).json(body);
   } catch (err) {

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { ProtectedRoute, PublicOnlyRoute } from '../features/auth/RouteGuards';
@@ -10,6 +11,16 @@ import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { SignupPage } from '../pages/SignupPage';
 import { WaitingRoomPage } from '../pages/WaitingRoomPage';
+
+const LazyBattlePage = lazy(() =>
+  import('../pages/BattlePage').then((mod) => ({ default: mod.BattlePage })),
+);
+
+const LazyMatchResultPage = lazy(() =>
+  import('../pages/MatchResultPage').then((mod) => ({
+    default: mod.MatchResultPage,
+  })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,6 +47,34 @@ export function AppRoutes() {
         <Route path="/rooms/join" element={<JoinRoomPage />} />
         <Route path="/join/:roomCode" element={<JoinRoomPage />} />
         <Route path="/rooms/:matchId" element={<WaitingRoomPage />} />
+        <Route
+          path="/battle/:matchId"
+          element={
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-400">
+                  Loading battle workspace...
+                </div>
+              }
+            >
+              <LazyBattlePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/matches/:matchId/results"
+          element={
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-400">
+                  Loading match results...
+                </div>
+              }
+            >
+              <LazyMatchResultPage />
+            </Suspense>
+          }
+        />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

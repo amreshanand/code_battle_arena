@@ -1,10 +1,14 @@
 import type {
   ConnectionStatus,
   EndReason,
+  MatchResultPlayerDTO,
+  MatchResultsDTO,
   MatchStatus,
+  PlayerMatchOutcome,
   RoomPlayerDTO,
   RoomPreviewDTO,
   RoomStateDTO,
+  SubmissionSummaryDTO,
 } from '@code-battle-arena/shared';
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -790,4 +794,131 @@ export async function expireStaleWaitingRooms(): Promise<
   }
 
   return expiredIds;
+}
+
+export async function getMatchResults(
+  matchId: string,
+  viewerUserId: string,
+): Promise<MatchResultsDTO> {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    include: {
+      ...MATCH_INCLUDE,
+      problem: {
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          difficulty: true,
+          timeLimitMs: true,
+          memoryLimitMb: true,
+          supportedLanguages: true,
+        },
+      },
+      submissions: {
+        orderBy: { sequenceNumber: 'asc' },
+        select: {
+          id: true,
+          matchId: true,
+          userId: true,
+          language: true,
+          verdict: true,
+          passed: true,
+          total: true,
+          sequenceNumber: true,
+          receivedAt: true,
+          judgedAt: true,
+          executionTime: true,
+          memoryUsed: true,
+          errorMessage: true,
+          isEligible: true,
+        },
+      },
+    },
+  });
+
+  if (!match) {
+    throw new AppError(404, 'ROOM_NOT_FOUND', 'Match not found');
+  }
+
+  const isMember = match.players.some((p) => p.userId === viewerUserId);
+  if (!isMember) {
+    throw new AppError(
+      403,
+      'NOT_ROOM_MEMBER',
+      'You do not have access to this match result',
+    );
+  }
+
+  if (match.status !== 'FINISHED') {
+    throw new AppError(
+      409,
+      'MATCH_NOT_FINISHED',
+      'Match results are only available after the match has finished',
+    );
+  }
+
+  const toSubDTO = (row: (typeof match.submissions)[number]): SubmissionSummaryDTO => ({
+    id: row.id,
+    matchId: row.matchId,
+    userId: row.userId,
+    language: row.language,
+    verdict: row.verdict,
+    passed: row.passed,
+    total: row.total,
+    sequenceNumber: row.sequenceNumber,
+    receivedAt: row.receivedAt.toISOString(),
+    judgedAt: row.judgedAt ? row.judgedAt.toISOString() : null,
+    executionTime: row.executionTime,
+    memoryUsed: row.memoryUsed,
+    errorMessage: row.errorMessage,
+    isEligible: row.isEligible,
+  });
+
+  const players: MatchResultPlayerDTO[] = match.players.map((p) => {
+    const playerSubs = match.submissions.filter((s) => s.userId === p.userId);
+    const acceptedSubs = playerSubs.filter((s) => s.verdict === 'ACCEPTED');
+    const firstAccepted = acceptedSubs[0] ?? null;
+
+    let outcome: PlayerMatchOutcome = 'DRAW';
+    if (match.winnerId !== null) {
+      outcome = match.winnerId === p.userId ? 'WIN' : 'LOSS';
+    }
+
+    return {
+      userId: p.userId,
+      username: p.user.username,
+      role: p.userId === match.hostId ? 'HOST' : 'GUEST',
+      outcome,
+      bestPassed: p.bestPassed,
+      bestTotal: p.bestTotal,
+      totalSubmissions: playerSubs.length,
+      acceptedSubmissions: acceptedSubs.length,
+      bestAcceptedSubmission: firstAccepted ? toSubDTO(firstAccepted) : null,
+    };
+  });
+
+  const mySubmissions = match.submissions
+    .filter((s) => s.userId === viewerUserId)
+    .reverse()
+    .map(toSubDTO);
+
+  const durationMs =
+    match.startedAt && match.finishedAt
+      ? Math.max(0, match.finishedAt.getTime() - match.startedAt.getTime())
+      : null;
+
+  return {
+    id: match.id,
+    roomCode: match.roomCode,
+    status: 'FINISHED',
+    endReason: match.endReason,
+    winnerId: match.winnerId,
+    startedAt: match.startedAt ? match.startedAt.toISOString() : null,
+    finishedAt: match.finishedAt ? match.finishedAt.toISOString() : null,
+    durationMs,
+    problem: match.problem,
+    players,
+    mySubmissions,
+  };
 }

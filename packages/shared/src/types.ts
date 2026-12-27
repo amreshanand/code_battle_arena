@@ -130,3 +130,35 @@ export interface SubmitCodeResponse {
 export interface MatchSubmissionsResponse {
   submissions: SubmissionSummaryDTO[];
 }
+
+export type PlayerMatchOutcome = 'WIN' | 'LOSS' | 'DRAW';
+
+export interface MatchResultPlayerDTO {
+  userId: string;
+  username: string;
+  role: 'HOST' | 'GUEST';
+  outcome: PlayerMatchOutcome;
+  bestPassed: number;
+  bestTotal: number;
+  totalSubmissions: number;
+  acceptedSubmissions: number;
+  bestAcceptedSubmission: SubmissionSummaryDTO | null;
+}
+
+export interface MatchResultsDTO {
+  id: string;
+  roomCode: string;
+  status: 'FINISHED';
+  endReason: string | null;
+  winnerId: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  problem: ProblemSummaryDTO | null;
+  players: MatchResultPlayerDTO[];
+  mySubmissions: SubmissionSummaryDTO[];
+}
+
+export interface MatchResultsResponse {
+  result: MatchResultsDTO;
+}
