@@ -100,6 +100,33 @@ describe('Frontend auth & protected routes', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse({ ok: true, data: { user: mockUser } });
       }
+      if (url.endsWith('/users/me/stats')) {
+        return jsonResponse({
+          ok: true,
+          data: {
+            stats: {
+              totalMatches: 0,
+              finishedMatches: 0,
+              activeMatches: 0,
+              wins: 0,
+              losses: 0,
+              draws: 0,
+              winRate: 0,
+              totalSubmissions: 0,
+              acceptedSubmissions: 0,
+            },
+          },
+        });
+      }
+      if (url.includes('/matches?')) {
+        return jsonResponse({
+          ok: true,
+          data: {
+            matches: [],
+            pagination: { page: 1, limit: 5, total: 0, totalPages: 1 },
+          },
+        });
+      }
       if (url.endsWith('/auth/logout')) {
         return jsonResponse({ ok: true, data: { message: 'Signed out' } });
       }
@@ -112,7 +139,7 @@ describe('Frontend auth & protected routes', () => {
     expect(
       await screen.findByRole('heading', { name: /welcome, alice_dev/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/session active/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /sign out/i }));
 

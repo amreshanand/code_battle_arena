@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { ProtectedRoute, PublicOnlyRoute } from '../features/auth/RouteGuards';
 import { CreateRoomPage } from '../pages/CreateRoomPage';
 import { DashboardPage } from '../pages/DashboardPage';
+import { HistoryPage } from '../pages/HistoryPage';
 import { JoinRoomPage } from '../pages/JoinRoomPage';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { ProfilePage } from '../pages/ProfilePage';
 import { SignupPage } from '../pages/SignupPage';
 import { WaitingRoomPage } from '../pages/WaitingRoomPage';
 
@@ -43,6 +46,8 @@ export function AppRoutes() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/rooms/create" element={<CreateRoomPage />} />
         <Route path="/rooms/join" element={<JoinRoomPage />} />
         <Route path="/join/:roomCode" element={<JoinRoomPage />} />
@@ -84,12 +89,14 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

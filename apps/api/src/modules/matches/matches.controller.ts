@@ -1,16 +1,18 @@
-import type {
-  ApiResponse,
-  JoinByCodeInput,
-  JoinByIdInput,
-  MatchResultsResponse,
-  MatchSubmissionsResponse,
-  ReadyToggleInput,
-  RoomPreviewResponse,
-  RoomResponse,
-  RunCodeInput,
-  RunCodeResponse,
-  SubmitCodeInput,
-  SubmitCodeResponse,
+import {
+  listMatchHistoryQuerySchema,
+  type ApiResponse,
+  type JoinByCodeInput,
+  type JoinByIdInput,
+  type MatchHistoryResponse,
+  type MatchResultsResponse,
+  type MatchSubmissionsResponse,
+  type ReadyToggleInput,
+  type RoomPreviewResponse,
+  type RoomResponse,
+  type RunCodeInput,
+  type RunCodeResponse,
+  type SubmitCodeInput,
+  type SubmitCodeResponse,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
 import {
@@ -21,6 +23,7 @@ import {
 import { emitMatchCountdown } from '../../sockets/emitters.js';
 import { getSocketServer, matchRoomName } from '../../sockets/presence.js';
 import { AppError } from '../../utils/errors.js';
+import { listUserMatches } from '../users/users.service.js';
 import {
   createRoom,
   getMatchResults,
@@ -271,6 +274,32 @@ export const getMatchResultsHandler: RequestHandler = async (
     const body: ApiResponse<MatchResultsResponse> = {
       ok: true,
       data: { result },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listMatchesHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const parsed = listMatchHistoryQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Invalid match history query parameters',
+        parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      );
+    }
+    const data = await listUserMatches(userId, parsed.data);
+    const body: ApiResponse<MatchHistoryResponse> = {
+      ok: true,
+      data,
     };
     res.status(200).json(body);
   } catch (err) {

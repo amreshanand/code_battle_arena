@@ -48,7 +48,7 @@ test.describe('Phase 1 Browser Audit: Auth & Responsive Layouts', () => {
     await expect(
       page.getByRole('heading', { name: new RegExp(`Welcome, ${username}`, 'i') }),
     ).toBeVisible();
-    await expect(page.getByText(email)).toBeVisible();
+    await expect(page.getByText(/session active/i)).toBeVisible();
 
     const dashboardOverflow = await page.evaluate(() => {
       return (

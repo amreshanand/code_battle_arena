@@ -21,6 +21,7 @@ import {
   joinRoomByCodeHandler,
   joinRoomByIdHandler,
   leaveRoomHandler,
+  listMatchesHandler,
   listSubmissionsHandler,
   previewRoomByCodeHandler,
   readyRoomHandler,
@@ -31,6 +32,8 @@ import {
 export const matchesRouter = Router();
 
 matchesRouter.use(requireAuth);
+
+matchesRouter.get('/', listMatchesHandler);
 
 matchesRouter.post('/', roomRateLimiter, createRoomHandler);
 

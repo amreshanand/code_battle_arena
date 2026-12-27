@@ -15,17 +15,35 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
         <Logo to={user ? '/dashboard' : '/'} />
-        <nav className="flex items-center gap-3" aria-label="Primary navigation">
+        <nav
+          className="flex shrink-0 items-center gap-1 sm:gap-2"
+          aria-label="Primary navigation"
+        >
           {user ? (
             <>
-              <span className="hidden font-mono text-xs text-slate-400 sm:inline">
-                {user.username}
-              </span>
-              <Link to="/dashboard">
+              <Link to="/dashboard" className="hidden sm:inline-flex">
                 <Button variant="ghost" size="sm">
                   Dashboard
+                </Button>
+              </Link>
+              <Link to="/history">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-[11px] sm:px-3 sm:text-xs"
+                >
+                  History
+                </Button>
+              </Link>
+              <Link to="/profile">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-[11px] sm:px-3 sm:text-xs"
+                >
+                  Profile
                 </Button>
               </Link>
               <Button
@@ -33,9 +51,11 @@ export function Navbar() {
                 size="sm"
                 onClick={handleLogout}
                 type="button"
+                aria-label="Sign out"
+                className="px-2 sm:px-3"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Sign out
+                <span className="hidden sm:inline">Sign out</span>
               </Button>
             </>
           ) : (

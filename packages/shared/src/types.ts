@@ -1,4 +1,4 @@
-import type { Difficulty, Language, Verdict } from './enums.js';
+import type { Difficulty, Language, MatchStatus, Verdict } from './enums.js';
 
 export interface PaginationMeta {
   page: number;
@@ -161,4 +161,54 @@ export interface MatchResultsDTO {
 
 export interface MatchResultsResponse {
   result: MatchResultsDTO;
+}
+
+export interface UserStatsDTO {
+  totalMatches: number;
+  finishedMatches: number;
+  activeMatches: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winRate: number;
+  totalSubmissions: number;
+  acceptedSubmissions: number;
+}
+
+export interface UserStatsResponse {
+  stats: UserStatsDTO;
+}
+
+export interface MatchHistoryItemDTO {
+  id: string;
+  roomCode: string;
+  status: MatchStatus;
+  endReason: string | null;
+  outcome: PlayerMatchOutcome | null;
+  problem: {
+    id: string;
+    slug: string;
+    title: string;
+    difficulty: Difficulty;
+  } | null;
+  opponent: {
+    userId: string;
+    username: string;
+  } | null;
+  myBestPassed: number;
+  myBestTotal: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface MatchHistoryResponse {
+  matches: MatchHistoryItemDTO[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }
