@@ -1,9 +1,12 @@
 import type {
+  CustomRunResponse,
+  CustomRunStatus,
   Language,
   MatchStatus,
   RunCaseResultDTO,
   RunCodeInput,
   RunCodeResponse,
+  RunCustomInput,
   SubmissionSummaryDTO,
   SubmitCodeInput,
   SubmitCodeResponse,
@@ -175,6 +178,132 @@ type LockedMatchForSubmit = {
   endsAt: Date | null;
   nextSubmissionSeq: number;
 };
+
+export async function runCustomInputCode(
+  matchId: string,
+  userId: string,
+  input: RunCustomInput,
+): Promise<CustomRunResponse> {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      status: true,
+      problemId: true,
+      endsAt: true,
+      players: { select: { userId: true } },
+      problem: {
+        select: {
+          timeLimitMs: true,
+          memoryLimitMb: true,
+          supportedLanguages: true,
+        },
+      },
+    },
+  });
+
+  if (!match) {
+    throw new AppError(404, 'ROOM_NOT_FOUND', 'Match not found');
+  }
+  if (!match.players.some((p) => p.userId === userId)) {
+    throw new AppError(
+      403,
+      'NOT_ROOM_MEMBER',
+      'You are not a member of this match',
+    );
+  }
+  if (
+    match.status !== 'LIVE' ||
+    !match.endsAt ||
+    match.endsAt.getTime() < Date.now()
+  ) {
+    throw new AppError(
+      409,
+      'MATCH_NOT_LIVE',
+      'Custom input can only be run while the match is live',
+    );
+  }
+  if (
+    !match.problem ||
+    !match.problem.supportedLanguages.includes(input.language)
+  ) {
+    throw new AppError(
+      400,
+      'LANGUAGE_NOT_SUPPORTED',
+      'Selected language is not supported for this problem',
+    );
+  }
+
+  // Share the per-(match, user) run cooldown so custom runs cannot bypass abuse limits.
+  enforceCooldown(
+    runCooldowns,
+    `${matchId}:${userId}`,
+    env.RUN_COOLDOWN_MS,
+    'RUN_COOLDOWN',
+    'run',
+  );
+
+  let batchResult: JudgeBatchResult;
+  try {
+    batchResult = await activeProvider.executeBatch({
+      language: input.language,
+      code: input.code,
+      timeLimitMs: match.problem.timeLimitMs,
+      memoryLimitMb: match.problem.memoryLimitMb,
+      testCases: [
+        {
+          orderIndex: 0,
+          input: input.stdin,
+          expectedOutput: '',
+          isHidden: false,
+        },
+      ],
+      timeoutMs: env.JUDGE_TIMEOUT_MS,
+    });
+  } catch (err) {
+    logger.warn(
+      {
+        matchId,
+        userId,
+        provider: activeProvider.name,
+        err: err instanceof Error ? err.message : String(err),
+      },
+      'Custom input execution failed at judge provider',
+    );
+    return {
+      status: 'JUDGE_ERROR',
+      stdout: null,
+      stderr: null,
+      compileOutput: null,
+      executionTime: null,
+      memoryUsed: null,
+      errorMessage:
+        'Execution service temporarily unavailable. Please try again.',
+    };
+  }
+
+  const single = batchResult.cases[0];
+  const verdict = single?.verdict ?? batchResult.verdict;
+
+  let status: CustomRunStatus = 'EXECUTED';
+  if (verdict === 'COMPILATION_ERROR') status = 'COMPILATION_ERROR';
+  else if (verdict === 'RUNTIME_ERROR') status = 'RUNTIME_ERROR';
+  else if (verdict === 'TIME_LIMIT_EXCEEDED') status = 'TIME_LIMIT_EXCEEDED';
+  else if (verdict === 'MEMORY_LIMIT_EXCEEDED')
+    status = 'MEMORY_LIMIT_EXCEEDED';
+  else if (verdict === 'JUDGE_ERROR') status = 'JUDGE_ERROR';
+
+  return {
+    status,
+    stdout: truncateOutput(single?.stdout ?? null),
+    stderr: truncateOutput(single?.stderr ?? null),
+    compileOutput: truncateOutput(single?.compileOutput ?? null),
+    executionTime:
+      single?.executionTimeMs ?? batchResult.executionTimeMs ?? null,
+    memoryUsed: single?.memoryKb ?? batchResult.memoryKb ?? null,
+    errorMessage: truncateOutput(batchResult.errorMessage),
+  };
+}
 
 export async function runSampleCode(
   matchId: string,

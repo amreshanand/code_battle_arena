@@ -1,42 +1,92 @@
 import type {
+  CustomRunResponse,
+  CustomRunStatus,
   RunCodeResponse,
   SubmissionSummaryDTO,
 } from '@code-battle-arena/shared';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   History,
+  Play,
   Terminal,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '../../components/ui/Button';
 import { VerdictBadge } from './VerdictBadge';
 
 export type OutputTab = 'run' | 'submissions';
+
+const CUSTOM_STATUS_META: Record<
+  CustomRunStatus,
+  { label: string; className: string }
+> = {
+  EXECUTED: {
+    label: 'Executed',
+    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+  },
+  COMPILATION_ERROR: {
+    label: 'Compilation Error',
+    className: 'border-danger/40 bg-danger/10 text-red-300',
+  },
+  RUNTIME_ERROR: {
+    label: 'Runtime Error',
+    className: 'border-danger/40 bg-danger/10 text-red-300',
+  },
+  TIME_LIMIT_EXCEEDED: {
+    label: 'Time Limit Exceeded',
+    className: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+  },
+  MEMORY_LIMIT_EXCEEDED: {
+    label: 'Memory Limit Exceeded',
+    className: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+  },
+  JUDGE_ERROR: {
+    label: 'Judge Error',
+    className: 'border-danger/40 bg-danger/10 text-red-300',
+  },
+};
 
 export function OutputPanel({
   activeTab,
   onTabChange,
   runResult,
   isRunning,
+  customResult,
+  isRunningCustom,
+  onRunCustom,
+  onClearCustomResult,
   submissions,
   isSubmitting,
   actionError,
+  disabled,
 }: {
   activeTab: OutputTab;
   onTabChange: (tab: OutputTab) => void;
   runResult: RunCodeResponse | null;
   isRunning: boolean;
+  customResult?: CustomRunResponse | null;
+  isRunningCustom?: boolean;
+  onRunCustom?: (stdin: string) => void;
+  onClearCustomResult?: () => void;
   submissions: SubmissionSummaryDTO[];
   isSubmitting: boolean;
   actionError: string | null;
+  disabled?: boolean;
 }) {
   const [showErrorPane, setShowErrorPane] = useState(false);
   const [showInputPane, setShowInputPane] = useState(false);
   const [customInput, setCustomInput] = useState('');
+  const [copiedStdout, setCopiedStdout] = useState(false);
 
   const collectedError =
     actionError ||
+    customResult?.compileOutput ||
+    customResult?.stderr ||
+    customResult?.errorMessage ||
     runResult?.errorMessage ||
     runResult?.cases.find((c) => c.stderr)?.stderr ||
     submissions[0]?.errorMessage ||
@@ -46,9 +96,20 @@ export function OutputPanel({
   const isSubsSelected =
     activeTab === 'submissions' && !showErrorPane && !showInputPane;
 
+  const handleCopyStdout = async () => {
+    if (!customResult?.stdout) return;
+    try {
+      await navigator.clipboard.writeText(customResult.stdout);
+      setCopiedStdout(true);
+      window.setTimeout(() => setCopiedStdout(false), 1500);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#0E1117]">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border-subtle bg-[#11141C] px-3 pt-1.5">
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-subtle bg-[#11141C] px-3 pt-1.5">
         <button
           type="button"
           onClick={() => {
@@ -56,7 +117,7 @@ export function OutputPanel({
             setShowInputPane(false);
             onTabChange('run');
           }}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
             isRunSelected
               ? 'border-accent text-white'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -72,13 +133,13 @@ export function OutputPanel({
             setShowErrorPane(false);
             setShowInputPane(true);
           }}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
             showInputPane
               ? 'border-accent text-white'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
-          Input
+          Custom Input
         </button>
 
         <button
@@ -87,7 +148,7 @@ export function OutputPanel({
             setShowInputPane(false);
             setShowErrorPane(true);
           }}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
             showErrorPane
               ? 'border-danger text-white'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -110,7 +171,7 @@ export function OutputPanel({
             setShowInputPane(false);
             onTabChange('submissions');
           }}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
             isSubsSelected
               ? 'border-accent text-white'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -132,27 +193,156 @@ export function OutputPanel({
         )}
 
         {showInputPane ? (
-          <div className="flex h-full flex-col gap-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Scratchpad (paste sample input to trace edge cases)</span>
-              {customInput && (
-                <button
-                  type="button"
-                  onClick={() => setCustomInput('')}
-                  className="text-slate-400 hover:text-white"
-                >
-                  Clear
-                </button>
-              )}
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400">
+                Custom Run executes via the judge sandbox without creating a
+                submission or exposing hidden tests.
+              </p>
+              <div className="flex items-center gap-2">
+                {customInput && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomInput('')}
+                    className="text-[11px] text-slate-400 hover:text-white"
+                  >
+                    Clear input
+                  </button>
+                )}
+                {onRunCustom && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    isLoading={Boolean(isRunningCustom)}
+                    disabled={disabled || Boolean(isRunning) || Boolean(isSubmitting)}
+                    onClick={() => onRunCustom(customInput)}
+                  >
+                    <Play className="h-3 w-3" aria-hidden="true" />
+                    Run Custom Input
+                  </Button>
+                )}
+              </div>
             </div>
+
             <textarea
-              aria-label="Custom stdin scratchpad"
+              aria-label="Custom stdin input"
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
-              rows={5}
-              placeholder="Paste test input here..."
-              className="min-h-[110px] w-full flex-1 resize-none rounded-md border border-border-subtle bg-[#0B0D12] p-3 font-mono text-xs text-slate-200 focus:border-accent focus:outline-none"
+              rows={4}
+              placeholder="Enter custom stdin (max 16 KB)..."
+              className="w-full resize-y rounded-md border border-border-subtle bg-[#0B0D12] p-3 font-mono text-xs text-slate-200 focus:border-accent focus:outline-none"
             />
+
+            {isRunningCustom ? (
+              <p className="font-mono text-slate-400" role="status">
+                Running with custom input...
+              </p>
+            ) : customResult ? (
+              <div className="space-y-2.5 rounded-md border border-border-subtle bg-[#0B0D12] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${CUSTOM_STATUS_META[customResult.status].className}`}
+                    >
+                      Custom Run: {CUSTOM_STATUS_META[customResult.status].label}
+                    </span>
+                    {customResult.executionTime !== null && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {customResult.executionTime} ms
+                      </span>
+                    )}
+                    {customResult.memoryUsed !== null && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {customResult.memoryUsed} KB
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {customResult.stdout && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyStdout()}
+                        className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-0.5 text-[10px] text-slate-300 hover:border-slate-500 hover:text-white"
+                      >
+                        {copiedStdout ? (
+                          <>
+                            <Check
+                              className="h-3 w-3 text-emerald-400"
+                              aria-hidden="true"
+                            />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                            Copy output
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {onClearCustomResult && (
+                      <button
+                        type="button"
+                        onClick={onClearCustomResult}
+                        className="text-[11px] text-slate-400 hover:text-white"
+                      >
+                        Clear output
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {customResult.stdout !== null && (
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                      Stdout
+                    </p>
+                    <pre className="mt-1 overflow-x-auto rounded border border-border-subtle bg-[#11141C] p-2 font-mono text-[11px] text-slate-200">
+                      {customResult.stdout || '(empty)'}
+                    </pre>
+                  </div>
+                )}
+
+                {customResult.compileOutput && (
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-red-400">
+                      Compile Output
+                    </p>
+                    <pre className="mt-1 overflow-x-auto rounded border border-danger/30 bg-[#11141C] p-2 font-mono text-[11px] text-red-300">
+                      {customResult.compileOutput}
+                    </pre>
+                  </div>
+                )}
+
+                {customResult.stderr && (
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-red-400">
+                      Stderr
+                    </p>
+                    <pre className="mt-1 overflow-x-auto rounded border border-danger/30 bg-[#11141C] p-2 font-mono text-[11px] text-red-300">
+                      {customResult.stderr}
+                    </pre>
+                  </div>
+                )}
+
+                {customResult.errorMessage &&
+                  !customResult.compileOutput &&
+                  !customResult.stderr && (
+                    <pre className="overflow-x-auto rounded border border-danger/30 bg-[#11141C] p-2 font-mono text-[11px] text-red-300">
+                      {customResult.errorMessage}
+                    </pre>
+                  )}
+              </div>
+            ) : (
+              <p className="text-slate-500">
+                Enter optional stdin above and click{' '}
+                <span className="font-medium text-slate-300">
+                  Run Custom Input
+                </span>{' '}
+                to execute against the judge sandbox.
+              </p>
+            )}
           </div>
         ) : showErrorPane ? (
           collectedError ? (
@@ -170,8 +360,11 @@ export function OutputPanel({
           ) : !runResult ? (
             <p className="text-slate-400">
               Click <span className="font-medium text-slate-200">Run</span> (or
-              press <kbd className="rounded border border-border-strong px-1 font-mono text-[10px]">⌘↵</kbd>) to
-              test against public sample cases.
+              press{' '}
+              <kbd className="rounded border border-border-strong px-1 font-mono text-[10px]">
+                ⌘↵
+              </kbd>
+              ) to test against public sample cases.
             </p>
           ) : (
             <div className="space-y-3">

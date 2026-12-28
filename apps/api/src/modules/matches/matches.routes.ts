@@ -5,6 +5,7 @@ import {
   readyToggleSchema,
   roomCodeParamSchema,
   runCodeSchema,
+  runCustomInputSchema,
   submitCodeSchema,
 } from '@code-battle-arena/shared';
 import { Router } from 'express';
@@ -26,6 +27,7 @@ import {
   previewRoomByCodeHandler,
   readyRoomHandler,
   runCodeHandler,
+  runCustomInputHandler,
   submitCodeHandler,
 } from './matches.controller.js';
 
@@ -96,6 +98,14 @@ matchesRouter.post(
   validateParams(matchIdParamSchema),
   validateBody(runCodeSchema),
   runCodeHandler,
+);
+
+matchesRouter.post(
+  '/:id/run-custom',
+  judgeRateLimiter,
+  validateParams(matchIdParamSchema),
+  validateBody(runCustomInputSchema),
+  runCustomInputHandler,
 );
 
 matchesRouter.post(

@@ -1,4 +1,5 @@
 import type {
+  CustomRunResponse,
   Language,
   PublicProblemDTO,
   RoomStateDTO,
@@ -10,11 +11,20 @@ import {
   ArrowLeft,
   Clock,
   Code2,
+  Command,
   FileText,
+  Keyboard,
+  Maximize2,
+  Minimize2,
+  PanelBottomClose,
+  PanelBottomOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Terminal,
   Trophy,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -22,6 +32,10 @@ import { Button } from '../components/ui/Button';
 import { Logo } from '../components/ui/Logo';
 import { useAuth } from '../features/auth/AuthContext';
 import { usePreferences } from '../features/preferences/usePreferences';
+import {
+  BattleCommandPalette,
+  type CommandPaletteAction,
+} from '../features/battle/BattleCommandPalette';
 import { CodeEditorPanel } from '../features/battle/CodeEditorPanel';
 import { OutputPanel, type OutputTab } from '../features/battle/OutputPanel';
 import { ProblemPanel } from '../features/battle/ProblemPanel';
@@ -71,13 +85,57 @@ export function BattlePage() {
   const [mobilePane, setMobilePane] = useState<MobilePane>('problem');
 
   const [runResult, setRunResult] = useState<RunCodeResponse | null>(null);
+  const [customResult, setCustomResult] = useState<CustomRunResponse | null>(
+    null,
+  );
+  const [isRunningCustom, setIsRunningCustom] = useState(false);
   const [submissions, setSubmissions] = useState<SubmissionSummaryDTO[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [splitPercent, setSplitPercent] = useState<number>(42);
+  const [isProblemCollapsed, setIsProblemCollapsed] = useState(false);
+  const [isOutputCollapsed, setIsOutputCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
   const draggingRef = useRef(false);
+
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (typeof document !== 'undefined') {
+        if (next && document.documentElement.requestFullscreen) {
+          void document.documentElement.requestFullscreen().catch(() => undefined);
+        } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+          void document.exitFullscreen().catch(() => undefined);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // Global IDE shortcuts: Cmd/Ctrl+K Palette, Cmd/Ctrl+B Problem panel, Cmd/Ctrl+J Output panel
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      } else if (key === 'b') {
+        e.preventDefault();
+        setIsProblemCollapsed((prev) => !prev);
+      } else if (key === 'j') {
+        e.preventDefault();
+        setIsOutputCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
@@ -427,6 +485,29 @@ export function BattlePage() {
     }
   };
 
+  const handleRunCustom = async (stdin: string) => {
+    if (!matchId) return;
+    setActionError(null);
+    setMobilePane('output');
+    setIsRunningCustom(true);
+    try {
+      const result = await battleApi.runCustomInput(matchId, {
+        language,
+        code,
+        stdin,
+      });
+      setCustomResult(result);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to execute custom input.',
+      );
+    } finally {
+      setIsRunningCustom(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!matchId) return;
     setActionError(null);
@@ -482,8 +563,76 @@ export function BattlePage() {
   const userWon = isFinished && room.winnerId === user?.id;
   const isDraw = isFinished && room.winnerId === null;
 
+  const paletteActions: CommandPaletteAction[] = [
+      {
+        id: 'run',
+        label: 'Run Sample Tests',
+        shortcut: '⌘↵',
+        disabled: !isLive || isRunning || isSubmitting,
+        onSelect: () => void handleRun(),
+      },
+      {
+        id: 'submit',
+        label: 'Submit Solution',
+        shortcut: '⌘⇧↵',
+        disabled: !isLive || isRunning || isSubmitting,
+        onSelect: () => void handleSubmit(),
+      },
+      {
+        id: 'reset',
+        label: 'Reset Code to Starter',
+        disabled: !isLive,
+        onSelect: resetToStarter,
+      },
+      {
+        id: 'toggle-problem',
+        label: isProblemCollapsed
+          ? 'Show Problem Panel'
+          : 'Collapse Problem Panel',
+        shortcut: '⌘B',
+        onSelect: () => setIsProblemCollapsed((v) => !v),
+      },
+      {
+        id: 'toggle-output',
+        label: isOutputCollapsed
+          ? 'Show Output Panel'
+          : 'Collapse Output Panel',
+        shortcut: '⌘J',
+        onSelect: () => setIsOutputCollapsed((v) => !v),
+      },
+      {
+        id: 'toggle-fullscreen',
+        label: isFullscreen ? 'Exit Fullscreen Mode' : 'Enter Fullscreen Mode',
+        onSelect: toggleFullscreen,
+      },
+      {
+        id: 'lang-python',
+        label: 'Switch Language to Python 3',
+        onSelect: () => setLanguage('PYTHON3'),
+      },
+      {
+        id: 'lang-cpp',
+        label: 'Switch Language to C++17',
+        onSelect: () => setLanguage('CPP17'),
+      },
+      {
+        id: 'shortcuts',
+        label: 'Keyboard Shortcuts Reference',
+        onSelect: () => setShortcutsOpen(true),
+      },
+      {
+        id: 'settings',
+        label: 'Open Editor Settings',
+        onSelect: () => navigate('/settings'),
+      },
+  ];
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-slate-100">
+    <div
+      className={`flex h-screen flex-col overflow-hidden bg-canvas text-slate-100 ${
+        isFullscreen ? 'fixed inset-0 z-40' : ''
+      }`}
+    >
       {/* Top Battle Bar */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3 py-2 sm:px-4">
         <div className="flex items-center gap-3 min-w-0">
@@ -539,6 +688,80 @@ export function BattlePage() {
             )}
           </span>
 
+          <div className="hidden items-center gap-1 border-l border-border-subtle pl-2 lg:flex">
+            <button
+              type="button"
+              onClick={() => setIsProblemCollapsed((v) => !v)}
+              aria-label={
+                isProblemCollapsed
+                  ? 'Show problem panel'
+                  : 'Collapse problem panel'
+              }
+              title={
+                isProblemCollapsed
+                  ? 'Show problem panel (⌘B)'
+                  : 'Collapse problem panel (⌘B)'
+              }
+              className="rounded p-1.5 text-slate-400 hover:bg-surface-elevated hover:text-white"
+            >
+              {isProblemCollapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOutputCollapsed((v) => !v)}
+              aria-label={
+                isOutputCollapsed ? 'Show output panel' : 'Collapse output panel'
+              }
+              title={
+                isOutputCollapsed
+                  ? 'Show output panel (⌘J)'
+                  : 'Collapse output panel (⌘J)'
+              }
+              className="rounded p-1.5 text-slate-400 hover:bg-surface-elevated hover:text-white"
+            >
+              {isOutputCollapsed ? (
+                <PanelBottomOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <PanelBottomClose className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              className="rounded p-1.5 text-slate-400 hover:bg-surface-elevated hover:text-white"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette"
+              title="Command palette (⌘K)"
+              className="rounded p-1.5 text-slate-400 hover:bg-surface-elevated hover:text-white"
+            >
+              <Command className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts"
+              className="rounded p-1.5 text-slate-400 hover:bg-surface-elevated hover:text-white"
+            >
+              <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
           <Link to="/dashboard">
             <Button variant="ghost" size="sm">
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -547,6 +770,17 @@ export function BattlePage() {
           </Link>
         </div>
       </header>
+
+      {!socketConnected && isLive && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-200"
+        >
+          <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+          Live connection dropped — reconnecting. Submissions still reach the
+          authoritative server.
+        </div>
+      )}
 
       {/* Finished summary bar (dedicated Result screen arrives in M5) */}
       {isFinished && (
@@ -601,10 +835,10 @@ export function BattlePage() {
         {/* Left: Problem Statement */}
         <section
           aria-label="Problem description"
-          style={{ flexBasis: `${splitPercent}%` }}
-          className={`min-h-0 overflow-y-auto border-border-subtle bg-surface lg:block lg:shrink-0 lg:grow-0 lg:border-r ${
-            mobilePane === 'problem' ? 'block flex-1' : 'hidden'
-          }`}
+          style={{ flexBasis: isProblemCollapsed ? '0%' : `${splitPercent}%` }}
+          className={`min-h-0 overflow-y-auto border-border-subtle bg-surface lg:shrink-0 lg:grow-0 lg:border-r ${
+            isProblemCollapsed ? 'lg:hidden' : 'lg:block'
+          } ${mobilePane === 'problem' ? 'block flex-1' : 'hidden'}`}
         >
           <ProblemPanel
             problem={problem}
@@ -613,22 +847,26 @@ export function BattlePage() {
         </section>
 
         {/* Draggable Splitter (Desktop only) */}
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize problem and editor panels"
-          onMouseDown={() => {
-            draggingRef.current = true;
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-          }}
-          className="hidden w-1.5 shrink-0 cursor-col-resize bg-[#11141C] transition-colors hover:bg-accent/60 lg:block"
-        />
+        {!isProblemCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize problem and editor panels"
+            onMouseDown={() => {
+              draggingRef.current = true;
+              document.body.style.cursor = 'col-resize';
+              document.body.style.userSelect = 'none';
+            }}
+            className="hidden w-1.5 shrink-0 cursor-col-resize bg-[#11141C] transition-colors hover:bg-accent/60 lg:block"
+          />
+        )}
 
         {/* Right: Code Editor + Output */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
-            className={`min-h-0 flex-[3] border-b border-border-subtle lg:block ${
+            className={`min-h-0 ${
+              isOutputCollapsed ? 'flex-1' : 'flex-[3]'
+            } border-b border-border-subtle lg:block ${
               mobilePane === 'code' ? 'flex flex-1 flex-col' : 'hidden'
             }`}
           >
@@ -650,22 +888,81 @@ export function BattlePage() {
           </div>
 
           <div
-            className={`min-h-0 flex-[2] lg:block ${
-              mobilePane === 'output' ? 'flex flex-1 flex-col' : 'hidden'
-            }`}
+            className={`min-h-0 flex-[2] ${
+              isOutputCollapsed ? 'lg:hidden' : 'lg:block'
+            } ${mobilePane === 'output' ? 'flex flex-1 flex-col' : 'hidden'}`}
           >
             <OutputPanel
               activeTab={outputTab}
               onTabChange={setOutputTab}
               runResult={runResult}
               isRunning={isRunning}
+              customResult={customResult}
+              isRunningCustom={isRunningCustom}
+              onRunCustom={(stdin) => void handleRunCustom(stdin)}
+              onClearCustomResult={() => setCustomResult(null)}
               submissions={submissions}
               isSubmitting={isSubmitting}
               actionError={actionError}
+              disabled={!isLive}
             />
           </div>
         </section>
       </main>
+
+      <BattleCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        actions={paletteActions}
+      />
+
+      {shortcutsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-slate-700 bg-surface p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h2 className="text-sm font-semibold text-white">
+                Keyboard shortcuts
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(false)}
+                aria-label="Close shortcuts dialog"
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <dl className="mt-3 space-y-2 text-xs">
+              {[
+                ['Run sample tests', '⌘ / Ctrl + Enter'],
+                ['Submit solution', '⌘ / Ctrl + Shift + Enter'],
+                ['Command palette', '⌘ / Ctrl + K'],
+                ['Toggle problem panel', '⌘ / Ctrl + B'],
+                ['Toggle output panel', '⌘ / Ctrl + J'],
+              ].map(([label, keys]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between gap-4"
+                >
+                  <dt className="text-slate-300">{label}</dt>
+                  <dd className="rounded border border-slate-700 bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                    {keys}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

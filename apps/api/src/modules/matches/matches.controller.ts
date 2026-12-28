@@ -1,6 +1,7 @@
 import {
   listMatchHistoryQuerySchema,
   type ApiResponse,
+  type CustomRunResponse,
   type JoinByCodeInput,
   type JoinByIdInput,
   type MatchHistoryResponse,
@@ -11,12 +12,14 @@ import {
   type RoomResponse,
   type RunCodeInput,
   type RunCodeResponse,
+  type RunCustomInput,
   type SubmitCodeInput,
   type SubmitCodeResponse,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
 import {
   listMySubmissions,
+  runCustomInputCode,
   runSampleCode,
   submitSolution,
 } from '../../services/judge/judge.service.js';
@@ -218,6 +221,22 @@ export const runCodeHandler: RequestHandler = async (req, res, next) => {
     const input = req.body as RunCodeInput;
     const result = await runSampleCode(matchId, userId, input);
     const body: ApiResponse<RunCodeResponse> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const runCustomInputHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const input = req.body as RunCustomInput;
+    const result = await runCustomInputCode(matchId, userId, input);
+    const body: ApiResponse<CustomRunResponse> = {
       ok: true,
       data: result,
     };

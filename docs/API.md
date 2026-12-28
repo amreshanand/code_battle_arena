@@ -33,6 +33,11 @@ Cookie auth uses `HttpOnly` `cba_access` (short-lived JWT) and `cba_refresh` (op
 - `POST /api/matches/:id/leave` — Leave room (handles host promotion, cancel, countdown revert, expiry).
 - `POST /api/matches/:id/ready` — Toggle ready (both ready selects problem & starts `COUNTDOWN`).
 - `POST /api/matches/:id/run` — Execute against public sample tests only (per-user `judgeRateLimiter` + cooldown).
+- `POST /api/matches/:id/run-custom` — Execute against custom stdin via `JudgeProvider` without creating a `Submission` record or exposing hidden tests (requires `requireAuth`, match membership, `LIVE` match, per-user `judgeRateLimiter` + shared run cooldown).
+  - Request (`.strict()`): `{ language: "PYTHON3" | "CPP17", code: string (≤64 KB), stdin?: string (≤16 KB, default "") }`.
+  - Response: `{ status: "EXECUTED" | "COMPILATION_ERROR" | "RUNTIME_ERROR" | "TIME_LIMIT_EXCEEDED" | "MEMORY_LIMIT_EXCEEDED" | "JUDGE_ERROR", stdout, stderr, compileOutput, executionTime, memoryUsed, errorMessage }` (outputs truncated at 2000 chars).
+  - Errors: `401` unauthenticated, `403 NOT_ROOM_MEMBER` non-member or suspended user, `400` invalid payload / unsupported language, `404 ROOM_NOT_FOUND`, `409 MATCH_NOT_LIVE`, `429 RUN_COOLDOWN` / rate limit.
+  - Restrictions: isolated `JudgeProvider` only (network disabled, CPU/wall/memory/process/file caps on Judge0; never executed in the Node.js API process; does not affect match winner determination).
 - `POST /api/matches/:id/submit` — Create idempotent submission (`clientRequestId`), enqueue against all tests (per-user `judgeRateLimiter` + cooldown + 20/match cap).
 - `GET /api/matches/:id/submissions` — Caller's own submissions for the match (no raw code or hidden tests).
 - `GET /api/matches/:id/results` — Finished match results (members only; `403` outsider, `404` missing, `409` unfinished; no raw code or hidden tests).

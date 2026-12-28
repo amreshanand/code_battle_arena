@@ -1,4 +1,5 @@
 import type {
+  CustomRunResponse,
   MatchResultsResponse,
   MatchSubmissionsResponse,
   ProblemDetailResponse,
@@ -6,6 +7,7 @@ import type {
   PublicProblemDTO,
   RunCodeInput,
   RunCodeResponse,
+  RunCustomInput,
   SubmitCodeInput,
   SubmitCodeResponse,
 } from '@code-battle-arena/shared';
@@ -34,6 +36,15 @@ export const battleApi = {
   runCode: (matchId: string, input: RunCodeInput) =>
     apiRequest<RunCodeResponse>(
       `/matches/${encodeURIComponent(matchId)}/run`,
+      {
+        method: 'POST',
+        body: input,
+      },
+    ),
+
+  runCustomInput: (matchId: string, input: RunCustomInput) =>
+    apiRequest<CustomRunResponse>(
+      `/matches/${encodeURIComponent(matchId)}/run-custom`,
       {
         method: 'POST',
         body: input,
