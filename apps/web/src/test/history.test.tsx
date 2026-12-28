@@ -1,5 +1,7 @@
 import type {
   MatchHistoryResponse,
+  ProblemsListResponse,
+  UserInsightsResponse,
   UserStatsResponse,
 } from '@code-battle-arena/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -32,6 +34,48 @@ const statsPayload: UserStatsResponse = {
     totalSubmissions: 7,
     acceptedSubmissions: 2,
   },
+};
+
+const insightsPayload: UserInsightsResponse = {
+  insights: {
+    solvedProblemsCount: 2,
+    activeStreakDays: 3,
+    longestStreakDays: 4,
+    activityDays: [
+      { date: '2026-12-27', matches: 1, submissions: 2, total: 3 },
+      { date: '2026-12-28', matches: 1, submissions: 1, total: 2 },
+    ],
+    languageBreakdown: [
+      { language: 'PYTHON3', submissions: 5, accepted: 2 },
+      { language: 'CPP17', submissions: 2, accepted: 0 },
+    ],
+    difficultyBreakdown: [
+      { difficulty: 'EASY', solved: 2 },
+      { difficulty: 'MEDIUM', solved: 0 },
+      { difficulty: 'HARD', solved: 0 },
+    ],
+    milestones: [
+      {
+        id: 'first-victory',
+        title: 'First Victory',
+        description: 'Won your first 1v1 coding battle.',
+      },
+    ],
+  },
+};
+
+const problemsPayload: ProblemsListResponse = {
+  problems: [
+    {
+      id: 'p_1',
+      slug: 'sum-of-even-squares',
+      title: 'Sum of Even Squares',
+      difficulty: 'EASY',
+      timeLimitMs: 1000,
+      memoryLimitMb: 256,
+      supportedLanguages: ['PYTHON3', 'CPP17'],
+    },
+  ],
 };
 
 const historyPayload: MatchHistoryResponse = {
@@ -102,6 +146,12 @@ describe('Phase 4 M1 — Dashboard, History & Profile', () => {
       if (url.endsWith('/users/me/stats')) {
         return jsonResponse({ ok: true, data: statsPayload });
       }
+      if (url.endsWith('/users/me/insights')) {
+        return jsonResponse({ ok: true, data: insightsPayload });
+      }
+      if (url.endsWith('/problems')) {
+        return jsonResponse({ ok: true, data: problemsPayload });
+      }
       if (url.includes('/matches?')) {
         return jsonResponse({ ok: true, data: historyPayload });
       }
@@ -111,8 +161,10 @@ describe('Phase 4 M1 — Dashboard, History & Profile', () => {
     renderWithAuth('/dashboard');
 
     expect(await screen.findByText('67%')).toBeInTheDocument();
-    expect(screen.getByText('Sum of Even Squares')).toBeInTheDocument();
+    expect(screen.getAllByText('Sum of Even Squares').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('vs bob_dev')).toBeInTheDocument();
+    expect(screen.getByText('Activity calendar')).toBeInTheDocument();
+    expect(screen.getByText('First Victory')).toBeInTheDocument();
   });
 
   it('supports filtering matches on HistoryPage', async () => {
@@ -149,6 +201,9 @@ describe('Phase 4 M1 — Dashboard, History & Profile', () => {
       if (url.endsWith('/users/me/stats')) {
         return jsonResponse({ ok: true, data: statsPayload });
       }
+      if (url.endsWith('/users/me/insights')) {
+        return jsonResponse({ ok: true, data: insightsPayload });
+      }
       return jsonResponse({ ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } }, 404);
     });
 
@@ -159,5 +214,7 @@ describe('Phase 4 M1 — Dashboard, History & Profile', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('alice@example.com')).toBeInTheDocument();
     expect(await screen.findByText('7')).toBeInTheDocument();
+    expect(screen.getByText('First Victory')).toBeInTheDocument();
+    expect(screen.getByText('Activity timeline')).toBeInTheDocument();
   });
 });

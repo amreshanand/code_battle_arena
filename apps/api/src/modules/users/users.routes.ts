@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
+  getMyInsightsHandler,
   getMyPreferencesHandler,
   getMyStatsHandler,
   getPublicProfileHandler,
@@ -17,6 +18,7 @@ export const usersRouter = Router();
 
 usersRouter.use(requireAuth);
 usersRouter.get('/me/stats', getMyStatsHandler);
+usersRouter.get('/me/insights', getMyInsightsHandler);
 usersRouter.get('/me/preferences', getMyPreferencesHandler);
 usersRouter.patch(
   '/me/preferences',

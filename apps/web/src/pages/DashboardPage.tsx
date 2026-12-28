@@ -1,23 +1,32 @@
-import type { MatchHistoryItemDTO } from '@code-battle-arena/shared';
+import type {
+  MatchHistoryItemDTO,
+  ProblemSummaryDTO,
+  UserInsightsDTO,
+  UserStatsDTO,
+} from '@code-battle-arena/shared';
 import {
   ArrowRight,
+  Award,
+  BookOpen,
+  CalendarDays,
   CheckCircle2,
-  Code2,
+  Flame,
   History,
   KeyRound,
   PlusSquare,
   Trophy,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ActivityHeatmap } from '../components/ActivityHeatmap';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../features/auth/AuthContext';
 import { DifficultyBadge } from '../features/battle/VerdictBadge';
 import { formatMsAsMMSS } from '../hooks/useServerTimer';
 import { ApiClientError } from '../services/api';
+import { battleApi } from '../services/battle';
 import { historyApi } from '../services/history';
-import type { UserStatsDTO } from '@code-battle-arena/shared';
 
 function getMatchLink(item: MatchHistoryItemDTO): string {
   if (item.status === 'FINISHED') return `/matches/${item.id}/results`;
@@ -54,10 +63,22 @@ function MatchOutcomePill({ item }: { item: MatchHistoryItemDTO }) {
   );
 }
 
+function getDailyProblem(problems: ProblemSummaryDTO[]): ProblemSummaryDTO | null {
+  if (problems.length === 0) return null;
+  const now = new Date();
+  const dayIndex = Math.floor(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) /
+      86_400_000,
+  );
+  return problems[dayIndex % problems.length] ?? null;
+}
+
 export function DashboardPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState<UserStatsDTO | null>(null);
+  const [insights, setInsights] = useState<UserInsightsDTO | null>(null);
   const [recentMatches, setRecentMatches] = useState<MatchHistoryItemDTO[]>([]);
+  const [problems, setProblems] = useState<ProblemSummaryDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,11 +91,15 @@ export function DashboardPage() {
     Promise.all([
       historyApi.getStats(),
       historyApi.listMatches({ page: 1, limit: 5 }),
+      historyApi.getInsights().catch(() => null),
+      battleApi.listProblems().catch(() => ({ problems: [] })),
     ])
-      .then(([statsRes, matchesRes]) => {
+      .then(([statsRes, matchesRes, insightsRes, problemsRes]) => {
         if (cancelled) return;
         setStats(statsRes.stats);
         setRecentMatches(matchesRes.matches);
+        setInsights(insightsRes?.insights ?? null);
+        setProblems(problemsRes.problems);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -93,90 +118,140 @@ export function DashboardPage() {
     };
   }, [user]);
 
+  const dailyProblem = useMemo(() => getDailyProblem(problems), [problems]);
+  const recommendedProblems = useMemo(
+    () =>
+      problems
+        .filter((p) => p.id !== dailyProblem?.id)
+        .slice(0, 3),
+    [problems, dailyProblem?.id],
+  );
+
   if (!user) {
     return null;
   }
+
+  const initial = user.username.slice(0, 1).toUpperCase();
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-canvas text-slate-100">
       <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <div className="flex flex-col gap-4 border-b border-border-subtle pb-8 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-wider text-accent">
-              Authenticated Workspace
-            </p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              Welcome, {user.username}
-            </h1>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Create a private 1v1 room, compete in real time, and review your
-              verified match history.
-            </p>
+        {/* Welcome Header */}
+        <section className="flex flex-col gap-5 border-b border-border-subtle pb-8 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div
+              aria-hidden="true"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-accent/40 bg-accent-muted font-mono text-lg font-semibold text-accent"
+            >
+              {initial}
+            </div>
+            <div>
+              <p className="font-mono text-xs uppercase tracking-wider text-accent">
+                Player Command Center
+              </p>
+              <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                Welcome, {user.username}
+              </h1>
+              <p className="mt-1 text-sm text-slate-400">
+                Launch a private 1v1 duel, explore problems, and track verified
+                match progress.
+              </p>
+            </div>
           </div>
-          <div className="inline-flex items-center gap-2 self-start rounded-md border border-success/30 bg-success/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Session active
-          </div>
-        </div>
 
-        {/* Private 1v1 Room Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-success/30 bg-success/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Session active
+            </span>
+            {insights && insights.activeStreakDays > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-medium text-amber-300 tabular-nums">
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                {insights.activeStreakDays}d streak
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* Primary Actions */}
         <section
-          className="mt-8 grid gap-4 sm:grid-cols-2"
+          className="mt-7 grid gap-4 sm:grid-cols-3"
           aria-label="Room actions"
         >
-          <div className="flex flex-col justify-between rounded-lg border border-border-strong bg-surface p-6">
+          <div className="flex flex-col justify-between rounded-lg border border-border-strong bg-surface p-5">
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <PlusSquare
                   className="h-4 w-4 text-accent"
                   aria-hidden="true"
                 />
-                <h2 className="text-base font-semibold text-white">
+                <h2 className="text-sm font-semibold text-white">
                   Create Battle Room
                 </h2>
               </div>
-              <p className="mt-2 text-sm text-slate-400">
-                Open a private 1v1 room and share an invite code or link with
-                your opponent.
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Start a private 1v1 arena and share an 8-character invite code.
               </p>
             </div>
-            <div className="mt-5">
+            <div className="mt-4">
               <Link to="/rooms/create">
-                <Button type="button">
+                <Button type="button" size="sm">
                   Create room
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </Link>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-lg border border-border-strong bg-surface p-6">
+          <div className="flex flex-col justify-between rounded-lg border border-border-subtle bg-surface p-5">
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-white">
+                <h2 className="text-sm font-semibold text-white">
                   Join Battle Room
                 </h2>
               </div>
-              <p className="mt-2 text-sm text-slate-400">
-                Enter an 8-character invite code from another player to enter
-                their waiting room.
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Enter an opponent&apos;s invite code to jump into their lobby.
               </p>
             </div>
-            <div className="mt-5">
+            <div className="mt-4">
               <Link to="/rooms/join">
-                <Button variant="secondary" type="button">
+                <Button variant="secondary" type="button" size="sm">
                   Join with code
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-lg border border-border-subtle bg-surface p-5">
+            <div>
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-white">
+                  Explore Problems
+                </h2>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Browse the problem bank, inspect examples, and review starter
+                code.
+              </p>
+            </div>
+            <div className="mt-4">
+              <Link to="/problems">
+                <Button variant="secondary" type="button" size="sm">
+                  Open Practice Hub
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </Link>
             </div>
           </div>
         </section>
 
-        {/* Real Match Statistics */}
+        {/* Competitive Overview */}
         <section aria-label="Match statistics" className="mt-8">
           <div className="flex items-center gap-2">
             <Trophy className="h-4 w-4 text-accent" aria-hidden="true" />
@@ -195,8 +270,8 @@ export function DashboardPage() {
           )}
 
           {isLoading ? (
-            <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
+            <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-5">
+              {Array.from({ length: 5 }).map((_, i) => (
                 <div
                   key={i}
                   className="h-24 animate-pulse rounded-lg border border-border-subtle bg-surface"
@@ -204,37 +279,46 @@ export function DashboardPage() {
               ))}
             </div>
           ) : (
-            <dl className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <dl className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-5">
               <div className="rounded-lg border border-border-subtle bg-surface p-4">
                 <dt className="text-xs font-medium text-slate-400">
                   Finished battles
                 </dt>
-                <dd className="mt-2 font-mono text-2xl font-semibold text-white">
+                <dd className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
                   {stats?.finishedMatches ?? 0}
                 </dd>
               </div>
               <div className="rounded-lg border border-border-subtle bg-surface p-4">
                 <dt className="text-xs font-medium text-slate-400">Wins</dt>
-                <dd className="mt-2 font-mono text-2xl font-semibold text-emerald-300">
+                <dd className="mt-2 font-mono text-2xl font-semibold text-emerald-300 tabular-nums">
                   {stats?.wins ?? 0}
                 </dd>
               </div>
               <div className="rounded-lg border border-border-subtle bg-surface p-4">
                 <dt className="text-xs font-medium text-slate-400">Losses</dt>
-                <dd className="mt-2 font-mono text-2xl font-semibold text-red-300">
+                <dd className="mt-2 font-mono text-2xl font-semibold text-red-300 tabular-nums">
                   {stats?.losses ?? 0}
                 </dd>
               </div>
               <div className="rounded-lg border border-border-subtle bg-surface p-4">
                 <dt className="text-xs font-medium text-slate-400">Win rate</dt>
-                <dd className="mt-2 font-mono text-2xl font-semibold text-white">
+                <dd className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
                   {stats?.winRate ?? 0}%
+                </dd>
+              </div>
+              <div className="col-span-2 rounded-lg border border-border-subtle bg-surface p-4 lg:col-span-1">
+                <dt className="text-xs font-medium text-slate-400">
+                  Problems solved
+                </dt>
+                <dd className="mt-2 font-mono text-2xl font-semibold text-accent tabular-nums">
+                  {insights?.solvedProblemsCount ?? 0}
                 </dd>
               </div>
             </dl>
           )}
         </section>
 
+        {/* Main Content Grid */}
         <div className="mt-8 grid gap-6 lg:grid-cols-3">
           {/* Recent Matches */}
           <section
@@ -296,7 +380,9 @@ export function DashboardPage() {
                           : 'Waiting'}
                       </span>
                       {item.durationMs != null && (
-                        <span>{formatMsAsMMSS(item.durationMs)}</span>
+                        <span className="tabular-nums">
+                          {formatMsAsMMSS(item.durationMs)}
+                        </span>
                       )}
                     </div>
                   </Link>
@@ -305,48 +391,107 @@ export function DashboardPage() {
             )}
           </section>
 
-          {/* Supported languages + Quick guide */}
+          {/* Featured Daily Problem & Recommended */}
           <section className="space-y-6">
-            <div className="rounded-lg border border-border-subtle bg-surface p-6">
-              <div className="flex items-center gap-2.5">
-                <Code2 className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-white">
-                  Supported languages
+            <div className="rounded-lg border border-border-subtle bg-surface p-5">
+              <div className="flex items-center gap-2">
+                <CalendarDays
+                  className="h-4 w-4 text-accent"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-semibold text-white">
+                  Daily featured problem
                 </h2>
               </div>
-              <div className="mt-4 space-y-2.5">
-                <div className="flex items-center justify-between rounded-md border border-border-subtle bg-canvas px-4 py-2.5">
-                  <span className="font-mono text-sm text-slate-100">
-                    Python 3
-                  </span>
-                  <span className="font-mono text-xs text-slate-500">
-                    PYTHON3
-                  </span>
+              {dailyProblem ? (
+                <div className="mt-3 rounded-md border border-border-subtle bg-canvas p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-medium text-white">
+                      {dailyProblem.title}
+                    </h3>
+                    <DifficultyBadge difficulty={dailyProblem.difficulty} />
+                  </div>
+                  <p className="mt-2 font-mono text-[11px] text-slate-400">
+                    {dailyProblem.timeLimitMs} ms · {dailyProblem.memoryLimitMb}{' '}
+                    MB
+                  </p>
+                  <Link
+                    to="/problems"
+                    className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  >
+                    Inspect problem
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                  </Link>
                 </div>
-                <div className="flex items-center justify-between rounded-md border border-border-subtle bg-canvas px-4 py-2.5">
-                  <span className="font-mono text-sm text-slate-100">
-                    C++17
-                  </span>
-                  <span className="font-mono text-xs text-slate-500">
-                    CPP17
-                  </span>
+              ) : (
+                <p className="mt-3 text-xs text-slate-400">
+                  No problems currently available.
+                </p>
+              )}
+
+              {recommendedProblems.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                    More from the bank
+                  </p>
+                  {recommendedProblems.map((p) => (
+                    <Link
+                      key={p.id}
+                      to="/problems"
+                      className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-canvas px-3 py-2 text-xs transition hover:border-slate-600"
+                    >
+                      <span className="truncate text-slate-200">{p.title}</span>
+                      <DifficultyBadge difficulty={p.difficulty} />
+                    </Link>
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
 
-            <div className="rounded-lg border border-border-subtle bg-surface p-6">
-              <h2 className="text-sm font-semibold text-white">How it works</h2>
-              <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs text-slate-400">
-                <li>Create a private room and share the 8-character code.</li>
-                <li>Both players mark ready to start the 5s countdown.</li>
-                <li>
-                  First eligible submission passing all hidden tests within 15
-                  minutes wins.
-                </li>
-              </ol>
-            </div>
+            {insights && insights.milestones.length > 0 && (
+              <div className="rounded-lg border border-border-subtle bg-surface p-5">
+                <div className="flex items-center gap-2">
+                  <Award className="h-4 w-4 text-accent" aria-hidden="true" />
+                  <h2 className="text-sm font-semibold text-white">
+                    Earned milestones
+                  </h2>
+                </div>
+                <ul className="mt-3 space-y-2">
+                  {insights.milestones.slice(0, 3).map((m) => (
+                    <li
+                      key={m.id}
+                      className="rounded-md border border-border-subtle bg-canvas px-3 py-2"
+                    >
+                      <p className="text-xs font-medium text-emerald-300">
+                        {m.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {m.description}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
+
+        {/* Real Activity Calendar */}
+        {insights && (
+          <section
+            aria-label="Activity calendar"
+            className="mt-8 rounded-lg border border-border-subtle bg-surface p-5 sm:p-6"
+          >
+            <h2 className="mb-4 text-base font-semibold text-white">
+              Activity calendar
+            </h2>
+            <ActivityHeatmap
+              days={insights.activityDays}
+              activeStreakDays={insights.activeStreakDays}
+              longestStreakDays={insights.longestStreakDays}
+            />
+          </section>
+        )}
       </main>
     </div>
   );

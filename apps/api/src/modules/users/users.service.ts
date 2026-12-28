@@ -1,11 +1,16 @@
 import {
   DEFAULT_USER_PREFERENCES,
+  type ActivityDayDTO,
+  type DifficultySolvedDTO,
+  type EarnedMilestoneDTO,
+  type LanguageBreakdownDTO,
   type ListMatchHistoryQuery,
   type MatchHistoryItemDTO,
   type MatchHistoryResponse,
   type PlayerMatchOutcome,
   type PublicProfileDTO,
   type UpdateUserPreferencesInput,
+  type UserInsightsDTO,
   type UserPreferencesDTO,
   type UserStatsDTO,
 } from '@code-battle-arena/shared';
@@ -326,5 +331,206 @@ export async function getPublicProfileByUsername(
       winRate: stats.winRate,
       acceptedSubmissions: stats.acceptedSubmissions,
     },
+  };
+}
+
+function toUtcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export async function getUserInsights(
+  userId: string,
+): Promise<UserInsightsDTO> {
+  const DAYS = 84; // 12 weeks
+  const today = new Date();
+  const startUtc = new Date(
+    Date.UTC(
+      today.getUTCFullYear(),
+      today.getUTCMonth(),
+      today.getUTCDate() - (DAYS - 1),
+    ),
+  );
+
+  const [matches, submissions, stats] = await Promise.all([
+    prisma.match.findMany({
+      where: {
+        players: { some: { userId } },
+      },
+      select: {
+        createdAt: true,
+        problemId: true,
+      },
+    }),
+    prisma.submission.findMany({
+      where: { userId },
+      select: {
+        receivedAt: true,
+        language: true,
+        verdict: true,
+        match: {
+          select: {
+            problemId: true,
+            problem: {
+              select: { difficulty: true },
+            },
+          },
+        },
+      },
+    }),
+    getUserStats(userId),
+  ]);
+
+  const dayMap = new Map<string, ActivityDayDTO>();
+  for (let i = 0; i < DAYS; i++) {
+    const d = new Date(startUtc.getTime() + i * 86_400_000);
+    const key = toUtcDateKey(d);
+    dayMap.set(key, { date: key, matches: 0, submissions: 0, total: 0 });
+  }
+
+  const allActiveDates = new Set<string>();
+  for (const m of matches) {
+    const key = toUtcDateKey(m.createdAt);
+    allActiveDates.add(key);
+    const bucket = dayMap.get(key);
+    if (bucket) {
+      bucket.matches += 1;
+      bucket.total += 1;
+    }
+  }
+
+  const solvedByDifficulty = new Map<'EASY' | 'MEDIUM' | 'HARD', Set<string>>([
+    ['EASY', new Set()],
+    ['MEDIUM', new Set()],
+    ['HARD', new Set()],
+  ]);
+  const allSolvedProblemIds = new Set<string>();
+  const langTotals = new Map<
+    'PYTHON3' | 'CPP17',
+    { submissions: number; accepted: number }
+  >([
+    ['PYTHON3', { submissions: 0, accepted: 0 }],
+    ['CPP17', { submissions: 0, accepted: 0 }],
+  ]);
+
+  for (const sub of submissions) {
+    const key = toUtcDateKey(sub.receivedAt);
+    allActiveDates.add(key);
+    const bucket = dayMap.get(key);
+    if (bucket) {
+      bucket.submissions += 1;
+      bucket.total += 1;
+    }
+    const langEntry = langTotals.get(sub.language);
+    if (langEntry) {
+      langEntry.submissions += 1;
+      if (sub.verdict === 'ACCEPTED') {
+        langEntry.accepted += 1;
+      }
+    }
+    if (sub.verdict === 'ACCEPTED' && sub.match.problemId) {
+      allSolvedProblemIds.add(sub.match.problemId);
+      const diff = sub.match.problem?.difficulty;
+      if (diff) {
+        solvedByDifficulty.get(diff)?.add(sub.match.problemId);
+      }
+    }
+  }
+
+  // Compute real current streak (consecutive UTC days ending today or yesterday)
+  let activeStreakDays = 0;
+  const cursor = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+  );
+  if (!allActiveDates.has(toUtcDateKey(cursor))) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  while (allActiveDates.has(toUtcDateKey(cursor))) {
+    activeStreakDays += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+
+  // Compute longest streak across all recorded dates
+  const sortedDates = Array.from(allActiveDates).sort();
+  let longestStreakDays = 0;
+  let run = 0;
+  let prevMs: number | null = null;
+  for (const dStr of sortedDates) {
+    const ms = Date.parse(`${dStr}T00:00:00Z`);
+    if (prevMs !== null && ms - prevMs === 86_400_000) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > longestStreakDays) longestStreakDays = run;
+    prevMs = ms;
+  }
+
+  const languageBreakdown: LanguageBreakdownDTO[] = (
+    ['PYTHON3', 'CPP17'] as const
+  ).map((language) => ({
+    language,
+    submissions: langTotals.get(language)?.submissions ?? 0,
+    accepted: langTotals.get(language)?.accepted ?? 0,
+  }));
+
+  const difficultyBreakdown: DifficultySolvedDTO[] = (
+    ['EASY', 'MEDIUM', 'HARD'] as const
+  ).map((difficulty) => ({
+    difficulty,
+    solved: solvedByDifficulty.get(difficulty)?.size ?? 0,
+  }));
+
+  const milestones: EarnedMilestoneDTO[] = [];
+  if (stats.acceptedSubmissions >= 1) {
+    milestones.push({
+      id: 'first-accepted',
+      title: 'First Accepted',
+      description: 'Passed all hidden tests on a submission.',
+    });
+  }
+  if (stats.wins >= 1) {
+    milestones.push({
+      id: 'first-victory',
+      title: 'First Victory',
+      description: 'Won your first 1v1 coding battle.',
+    });
+  }
+  if (stats.finishedMatches >= 5) {
+    milestones.push({
+      id: 'five-battles',
+      title: 'Arena Regular',
+      description: 'Completed 5 finished battles.',
+    });
+  }
+  if (stats.wins >= 10) {
+    milestones.push({
+      id: 'ten-wins',
+      title: 'Ten Wins',
+      description: 'Claimed victory in 10 battles.',
+    });
+  }
+  if (allSolvedProblemIds.size >= 3) {
+    milestones.push({
+      id: 'problem-solver',
+      title: 'Problem Solver',
+      description: 'Solved 3 or more distinct problems.',
+    });
+  }
+  if (longestStreakDays >= 7) {
+    milestones.push({
+      id: 'perfect-week',
+      title: 'Perfect Week',
+      description: 'Stayed active for 7 consecutive days.',
+    });
+  }
+
+  return {
+    solvedProblemsCount: allSolvedProblemIds.size,
+    activeStreakDays,
+    longestStreakDays,
+    activityDays: Array.from(dayMap.values()),
+    languageBreakdown,
+    difficultyBreakdown,
+    milestones,
   };
 }

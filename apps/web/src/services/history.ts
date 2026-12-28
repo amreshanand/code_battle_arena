@@ -1,5 +1,6 @@
 import type {
   MatchHistoryResponse,
+  UserInsightsResponse,
   UserStatsResponse,
 } from '@code-battle-arena/shared';
 import { apiRequest } from './api';
@@ -14,6 +15,9 @@ export interface ListMatchesParams {
 export const historyApi = {
   getStats: () =>
     apiRequest<UserStatsResponse>('/users/me/stats', { method: 'GET' }),
+
+  getInsights: () =>
+    apiRequest<UserInsightsResponse>('/users/me/insights', { method: 'GET' }),
 
   listMatches: (params: ListMatchesParams = {}) => {
     const search = new URLSearchParams();

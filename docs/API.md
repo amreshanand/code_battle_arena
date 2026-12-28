@@ -39,6 +39,7 @@ Cookie auth uses `HttpOnly` `cba_access` (short-lived JWT) and `cba_refresh` (op
 
 ## Users, Preferences & Profiles (`/api/users`, requires `requireAuth`)
 - `GET /api/users/me/stats` — Caller's real match and submission statistics.
+- `GET /api/users/me/insights` — Caller's real 12-week activity heatmap, UTC streaks, solved problems count, language/difficulty breakdown, and earned milestones.
 - `GET /api/users/me/preferences` — Caller's saved preferences (returns defaults if no row exists).
 - `PATCH /api/users/me/preferences` — Owner-only partial Zod-validated update (concurrent-safe upsert).
 - `POST /api/users/me/preferences/reset` — Owner-only persisted reset to default preferences.

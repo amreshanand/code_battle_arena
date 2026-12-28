@@ -169,4 +169,50 @@ describe('Phase 4 M1 — Match History & User Stats APIs', () => {
     // Invalid query rejected
     await alice.agent.get('/api/matches?limit=999').expect(400);
   });
+
+  it('returns real activity heatmap, language/difficulty breakdown, and earned milestones from /api/users/me/insights', async () => {
+    await request(app).get('/api/users/me/insights').expect(401);
+
+    const alice = await signup('ins_alice', 'ins_alice@example.com');
+    const bob = await signup('ins_bob', 'ins_bob@example.com');
+    const problem = await prisma.problem.findFirstOrThrow();
+
+    const match = await seedFinishedMatch({
+      roomCode: 'INS00001',
+      hostId: alice.user.id,
+      guestId: bob.user.id,
+      winnerId: alice.user.id,
+      endReason: 'ACCEPTED_SOLUTION',
+      problemId: problem.id,
+    });
+
+    await prisma.submission.create({
+      data: {
+        matchId: match.id,
+        userId: alice.user.id,
+        language: 'PYTHON3',
+        code: 'print(1)',
+        verdict: 'ACCEPTED',
+        passed: 5,
+        total: 5,
+        sequenceNumber: 1,
+      },
+    });
+
+    const res = await alice.agent.get('/api/users/me/insights').expect(200);
+    const { insights } = res.body.data;
+    expect(insights.solvedProblemsCount).toBe(1);
+    expect(insights.activeStreakDays).toBeGreaterThanOrEqual(1);
+    expect(insights.longestStreakDays).toBeGreaterThanOrEqual(1);
+    expect(insights.activityDays).toHaveLength(84);
+    expect(
+      insights.languageBreakdown.find(
+        (l: { language: string }) => l.language === 'PYTHON3',
+      ),
+    ).toMatchObject({ submissions: 1, accepted: 1 });
+    const milestoneIds = insights.milestones.map((m: { id: string }) => m.id);
+    expect(milestoneIds).toContain('first-accepted');
+    expect(milestoneIds).toContain('first-victory');
+    expect(milestoneIds).not.toContain('ten-wins');
+  });
 });
