@@ -28,6 +28,15 @@ export function Navbar() {
                   Dashboard
                 </Button>
               </Link>
+              <Link to="/problems">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-[11px] sm:px-3 sm:text-xs"
+                >
+                  Problems
+                </Button>
+              </Link>
               <Link to="/history">
                 <Button
                   variant="ghost"

@@ -33,6 +33,12 @@ const LazyAdminPage = lazy(() =>
   import('../pages/AdminPage').then((mod) => ({ default: mod.AdminPage })),
 );
 
+const LazyProblemsPage = lazy(() =>
+  import('../pages/ProblemsPage').then((mod) => ({
+    default: mod.ProblemsPage,
+  })),
+);
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -54,6 +60,20 @@ export function AppRoutes() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route
+          path="/problems"
+          element={
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-400">
+                  Loading problem explorer...
+                </div>
+              }
+            >
+              <LazyProblemsPage />
+            </Suspense>
+          }
+        />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/rooms/create" element={<CreateRoomPage />} />

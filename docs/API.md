@@ -37,6 +37,18 @@ Cookie auth uses `HttpOnly` `cba_access` (short-lived JWT) and `cba_refresh` (op
 - `GET /api/matches/:id/submissions` — Caller's own submissions for the match (no raw code or hidden tests).
 - `GET /api/matches/:id/results` — Finished match results (members only; `403` outsider, `404` missing, `409` unfinished; no raw code or hidden tests).
 
+## Admin (`/api/admin`, requires `requireAuth` + `requireAdmin`)
+- `GET /api/admin/overview` — Platform counts (users, admins, suspended, problems, test cases, matches by status, submissions).
+- `GET /api/admin/users` — Search/filter/paginate users (`?page=&limit=&search=&role=&suspended=`).
+- `PATCH /api/admin/users/:id/role` — Promote/demote `USER` ↔ `ADMIN` (blocks self-demotion and last active admin with `409 LAST_ADMIN_PROTECTED`).
+- `PATCH /api/admin/users/:id/suspension` — Suspend/unsuspend user (blocks self-suspension and last active admin with `409 LAST_ADMIN_PROTECTED`; immediately revokes refresh sessions & disconnects live sockets).
+- `GET /api/admin/problems`, `GET /api/admin/problems/:id`, `POST /api/admin/problems`, `PATCH /api/admin/problems/:id`, `DELETE /api/admin/problems/:id` — Problem CRUD (delete returns `409` if referenced by matches).
+- `POST /api/admin/problems/:id/test-cases`, `PATCH /api/admin/test-cases/:id`, `DELETE /api/admin/test-cases/:id` — Public & hidden test-case CRUD.
+- `GET /api/admin/matches` — List matches by status.
+- `GET /api/admin/matches/:id` — Full match inspection including submitted source code (admin-only).
+- `POST /api/admin/matches/:id/cancel` — Atomic conditional force-cancel (`WAITING`/`COUNTDOWN`/`LIVE` only) + emits `match:end`.
+- `GET /api/admin/audit-logs` — Paginated `AdminAuditLog` entries.
+
 ## Socket.IO Events
 - **Client → Server:** `room:subscribe`, `room:unsubscribe`, `match:reconnect`
 - **Server → Client:** `room:state`, `room:player-joined`, `room:player-left`, `room:ready-state`, `room:presence`, `room:expired`, `match:countdown`, `match:start`, `match:timer`, `match:progress`, `match:end`, `submission:queued` (submitter only), `submission:result` (submitter only), `match:error`.

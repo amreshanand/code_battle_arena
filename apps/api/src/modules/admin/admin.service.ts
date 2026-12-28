@@ -177,26 +177,41 @@ export async function updateAdminUserRole(
     );
   }
 
-  const updated = await prisma.user.update({
-    where: { id: targetUserId },
-    data: { role },
-    select: {
-      id: true,
-      username: true,
-      email: true,
-      role: true,
-      isSuspended: true,
-      createdAt: true,
-      _count: { select: { matchPlayers: true, submissions: true } },
-    },
-  }).catch((err: unknown) => {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === 'P2025'
-    ) {
+  const updated = await prisma.$transaction(async (tx) => {
+    // Serialize admin role/suspension mutations so concurrent requests cannot remove the last active admin.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('code_battle_arena:last_admin'))`;
+    const target = await tx.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, role: true, isSuspended: true },
+    });
+    if (!target) {
       throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
     }
-    throw err;
+    if (target.role === 'ADMIN' && role !== 'ADMIN' && !target.isSuspended) {
+      const activeAdmins = await tx.user.count({
+        where: { role: 'ADMIN', isSuspended: false },
+      });
+      if (activeAdmins <= 1) {
+        throw new AppError(
+          409,
+          'LAST_ADMIN_PROTECTED',
+          'Cannot demote the last active administrator',
+        );
+      }
+    }
+    return tx.user.update({
+      where: { id: targetUserId },
+      data: { role },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        isSuspended: true,
+        createdAt: true,
+        _count: { select: { matchPlayers: true, submissions: true } },
+      },
+    });
   });
 
   await logAdminAction(adminId, 'USER_ROLE_UPDATED', 'USER', targetUserId, {
@@ -229,26 +244,41 @@ export async function updateAdminUserSuspension(
     );
   }
 
-  const updated = await prisma.user.update({
-    where: { id: targetUserId },
-    data: { isSuspended },
-    select: {
-      id: true,
-      username: true,
-      email: true,
-      role: true,
-      isSuspended: true,
-      createdAt: true,
-      _count: { select: { matchPlayers: true, submissions: true } },
-    },
-  }).catch((err: unknown) => {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === 'P2025'
-    ) {
+  const updated = await prisma.$transaction(async (tx) => {
+    // Serialize admin role/suspension mutations so concurrent requests cannot remove the last active admin.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('code_battle_arena:last_admin'))`;
+    const target = await tx.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, role: true, isSuspended: true },
+    });
+    if (!target) {
       throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
     }
-    throw err;
+    if (target.role === 'ADMIN' && isSuspended && !target.isSuspended) {
+      const activeAdmins = await tx.user.count({
+        where: { role: 'ADMIN', isSuspended: false },
+      });
+      if (activeAdmins <= 1) {
+        throw new AppError(
+          409,
+          'LAST_ADMIN_PROTECTED',
+          'Cannot suspend the last active administrator',
+        );
+      }
+    }
+    return tx.user.update({
+      where: { id: targetUserId },
+      data: { isSuspended },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        isSuspended: true,
+        createdAt: true,
+        _count: { select: { matchPlayers: true, submissions: true } },
+      },
+    });
   });
 
   if (isSuspended) {
@@ -699,11 +729,20 @@ export async function forceCancelAdminMatch(
     if (!existing) {
       throw new AppError(404, 'MATCH_NOT_FOUND', 'Match not found');
     }
-    if (
-      existing.status === 'FINISHED' ||
-      existing.status === 'CANCELLED' ||
-      existing.status === 'EXPIRED'
-    ) {
+
+    // Conditional update prevents overwriting a concurrent FINISHED/EXPIRED/CANCELLED transition.
+    const changed = await tx.match.updateMany({
+      where: {
+        id: matchId,
+        status: { in: ['WAITING', 'COUNTDOWN', 'LIVE'] },
+      },
+      data: {
+        status: 'CANCELLED',
+        endReason: 'CANCELLED',
+        finishedAt: now,
+      },
+    });
+    if (changed.count !== 1) {
       throw new AppError(
         409,
         'MATCH_ALREADY_TERMINAL',
@@ -711,13 +750,8 @@ export async function forceCancelAdminMatch(
       );
     }
 
-    return tx.match.update({
+    return tx.match.findUniqueOrThrow({
       where: { id: matchId },
-      data: {
-        status: 'CANCELLED',
-        endReason: 'CANCELLED',
-        finishedAt: now,
-      },
       include: {
         problem: { select: { title: true } },
         players: {

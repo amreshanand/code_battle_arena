@@ -171,4 +171,196 @@ describe('Admin Panel API', () => {
     // Second cancel returns 409
     await admin.agent.post(`/api/admin/matches/${matchId}/cancel`).expect(409);
   });
+
+  it('allows admin to inspect match detail and submitted code while blocking non-admins', async () => {
+    const admin = await createAdmin('adm_code', 'adm_code@example.com');
+    const host = await signup('adm_sub_h', 'adm_sub_h@example.com');
+    const guest = await signup('adm_sub_g', 'adm_sub_g@example.com');
+
+    const created = await host.agent.post('/api/matches').send({}).expect(201);
+    const matchId = created.body.data.room.id as string;
+    const roomCode = created.body.data.room.roomCode as string;
+    const problem = await prisma.problem.findFirstOrThrow();
+
+    await guest.agent.post('/api/matches/join').send({ roomCode }).expect(200);
+    await prisma.match.update({
+      where: { id: matchId },
+      data: {
+        problemId: problem.id,
+        status: 'LIVE',
+        startedAt: new Date(),
+        endsAt: new Date(Date.now() + 15 * 60_000),
+      },
+    });
+    await prisma.submission.create({
+      data: {
+        matchId,
+        userId: host.user.id,
+        language: 'PYTHON3',
+        code: 'print("admin-visible-only")',
+        verdict: 'WRONG_ANSWER',
+        passed: 0,
+        total: 5,
+        sequenceNumber: 1,
+      },
+    });
+
+    // Regular player is denied
+    await guest.agent.get(`/api/admin/matches/${matchId}`).expect(403);
+
+    // Admin sees full submission code
+    const detail = await admin.agent
+      .get(`/api/admin/matches/${matchId}`)
+      .expect(200);
+    expect(detail.body.data.match.submissions).toHaveLength(1);
+    expect(detail.body.data.match.submissions[0].code).toBe(
+      'print("admin-visible-only")',
+    );
+  });
+
+  it('blocks suspended ADMIN, supports editing problems/test-cases, blocks deleting in-use problems, and preserves audit logs', async () => {
+    const admin1 = await createAdmin('adm_one', 'adm_one@example.com');
+    const admin2 = await createAdmin('adm_two', 'adm_two@example.com');
+    const player = await signup('adm_p_inuse', 'adm_p_inuse@example.com');
+
+    // Create + edit problem + add + edit test case
+    const created = await admin1.agent
+      .post('/api/admin/problems')
+      .send({
+        title: 'Admin Test Editable',
+        slug: 'admin-test-editable',
+        difficulty: 'EASY',
+        statement: 'Initial statement for editing test.',
+        inputFormat: 'Single integer.',
+        outputFormat: 'Single integer.',
+        constraints: '1 <= n <= 10',
+        starterCode: { PYTHON3: 'pass', CPP17: 'int main(){}' },
+        examples: [{ input: '1', output: '1' }],
+      })
+      .expect(201);
+    const problemId = created.body.data.problem.id as string;
+
+    await admin1.agent
+      .patch(`/api/admin/problems/${problemId}`)
+      .send({ title: 'Admin Test Edited Title' })
+      .expect(200);
+
+    const tc = await admin1.agent
+      .post(`/api/admin/problems/${problemId}/test-cases`)
+      .send({
+        orderIndex: 0,
+        input: '1',
+        expectedOutput: '1',
+        isHidden: true,
+        points: 1,
+      })
+      .expect(201);
+    const tcId = tc.body.data.testCase.id as string;
+
+    await admin1.agent
+      .patch(`/api/admin/test-cases/${tcId}`)
+      .send({ expectedOutput: '2' })
+      .expect(200);
+
+    // Block deleting a problem referenced by an existing match
+    await prisma.match.create({
+      data: {
+        roomCode: 'ADMDEL01',
+        hostId: player.user.id,
+        problemId,
+        status: 'WAITING',
+        waitingExpiresAt: new Date(Date.now() + 60_000),
+        players: { create: [{ userId: player.user.id }] },
+      },
+    });
+    await admin1.agent
+      .delete(`/api/admin/problems/${problemId}`)
+      .expect(409);
+
+    // Suspend admin2 -> admin2 can no longer access admin endpoints
+    await admin1.agent
+      .patch(`/api/admin/users/${admin2.user.id}/suspension`)
+      .send({ isSuspended: true })
+      .expect(200);
+    await admin2.agent.get('/api/admin/overview').expect(403);
+
+    // Audit log tracks admin actions with admin identity
+    const logs = await admin1.agent.get('/api/admin/audit-logs').expect(200);
+    const actions = logs.body.data.logs.map(
+      (l: { action: string }) => l.action,
+    );
+    expect(actions).toContain('PROBLEM_UPDATED');
+    expect(actions).toContain('TEST_CASE_UPDATED');
+    expect(actions).toContain('USER_SUSPENDED');
+    expect(logs.body.data.logs[0].adminUsername).toBe('adm_one');
+  });
+
+  it('prevents concurrent admins from removing the last active administrator', async () => {
+    const admin1 = await createAdmin('adm_race1', 'adm_race1@example.com');
+    const admin2 = await createAdmin('adm_race2', 'adm_race2@example.com');
+
+    const [res1, res2] = await Promise.all([
+      admin1.agent
+        .patch(`/api/admin/users/${admin2.user.id}/role`)
+        .send({ role: 'USER' }),
+      admin2.agent
+        .patch(`/api/admin/users/${admin1.user.id}/suspension`)
+        .send({ isSuspended: true }),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+
+    const rejected = res1.status === 409 ? res1 : res2;
+    expect(rejected.body.error.code).toBe('LAST_ADMIN_PROTECTED');
+
+    const remainingAdmins = await prisma.user.count({
+      where: { role: 'ADMIN', isSuspended: false },
+    });
+    expect(remainingAdmins).toBe(1);
+  });
+
+  it('refuses to force-cancel matches already in FINISHED or EXPIRED terminal states', async () => {
+    const admin = await createAdmin('adm_term', 'adm_term@example.com');
+    const host = await signup('adm_term_h', 'adm_term_h@example.com');
+    const problem = await prisma.problem.findFirstOrThrow();
+
+    const finished = await prisma.match.create({
+      data: {
+        roomCode: 'ADMFIN01',
+        hostId: host.user.id,
+        problemId: problem.id,
+        status: 'FINISHED',
+        endReason: 'ACCEPTED_SOLUTION',
+        finishedAt: new Date(),
+        waitingExpiresAt: new Date(Date.now() + 60_000),
+        players: { create: [{ userId: host.user.id }] },
+      },
+    });
+    const expired = await prisma.match.create({
+      data: {
+        roomCode: 'ADMEXP01',
+        hostId: host.user.id,
+        status: 'EXPIRED',
+        endReason: 'ROOM_EXPIRED',
+        finishedAt: new Date(),
+        waitingExpiresAt: new Date(Date.now() - 60_000),
+        players: { create: [{ userId: host.user.id }] },
+      },
+    });
+
+    await admin.agent
+      .post(`/api/admin/matches/${finished.id}/cancel`)
+      .expect(409);
+    await admin.agent
+      .post(`/api/admin/matches/${expired.id}/cancel`)
+      .expect(409);
+
+    const [fAfter, eAfter] = await Promise.all([
+      prisma.match.findUniqueOrThrow({ where: { id: finished.id } }),
+      prisma.match.findUniqueOrThrow({ where: { id: expired.id } }),
+    ]);
+    expect(fAfter.status).toBe('FINISHED');
+    expect(eAfter.status).toBe('EXPIRED');
+  });
 });

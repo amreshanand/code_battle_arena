@@ -6,6 +6,7 @@ PostgreSQL 15+ managed with Prisma 6 (`prisma/schema.prisma`).
 1. `20261225184132_init` — Core tables (`User`, `RefreshSession`, `Problem`, `TestCase`, `Match`, `MatchPlayer`, `Submission`) and enums.
 2. `20261225190810_nullable_match_problem` — Allows `Match.problemId` to be `NULL` while in `WAITING` status.
 3. `20261226190918_phase3_battle_engine` — Additive battle lifecycle, sequencing (`nextSubmissionSeq`), idempotency (`clientRequestId`), and submission columns.
+4. `20261228181200_phase5_admin_panel` — Additive `UserRole` enum (`USER`/`ADMIN`), `User.role`, `User.isSuspended`, and `AdminAuditLog` table with indexes.
 
 ## Seed Data (`prisma/seed.ts`)
 Idempotent `upsert`-based seeding of 4 original stdin/stdout problems:
