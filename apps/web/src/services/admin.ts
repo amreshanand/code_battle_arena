@@ -2,6 +2,7 @@ import type {
   AdminAuditLogDTO,
   AdminCreateProblemInput,
   AdminCreateTestCaseInput,
+  AdminMatchDetailDTO,
   AdminMatchItemDTO,
   AdminOverviewDTO,
   AdminPagination,
@@ -101,6 +102,12 @@ export const adminApi = {
       method: 'GET',
     });
   },
+
+  getMatch: (matchId: string) =>
+    apiRequest<{ match: AdminMatchDetailDTO }>(
+      `/admin/matches/${encodeURIComponent(matchId)}`,
+      { method: 'GET' },
+    ),
 
   cancelMatch: (matchId: string) =>
     apiRequest<{ match: AdminMatchItemDTO }>(

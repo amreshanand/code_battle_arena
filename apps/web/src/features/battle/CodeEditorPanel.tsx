@@ -1,6 +1,6 @@
 import type { Language } from '@code-battle-arena/shared';
-import { Play, RotateCcw, Send } from 'lucide-react';
-import { lazy, Suspense } from 'react';
+import { Minus, Play, Plus, RotateCcw, Send } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 
 const LazyMonacoEditor = lazy(() => import('@monaco-editor/react'));
@@ -9,6 +9,21 @@ const MONACO_LANGUAGE: Record<Language, string> = {
   PYTHON3: 'python',
   CPP17: 'cpp',
 };
+
+const FONT_SIZE_KEY = 'cba:editor:fontSize';
+
+function readStoredFontSize(): number {
+  try {
+    const raw = window.localStorage.getItem(FONT_SIZE_KEY);
+    const parsed = raw ? Number(raw) : 14;
+    if (Number.isFinite(parsed) && parsed >= 12 && parsed <= 20) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 14;
+}
 
 export function CodeEditorPanel({
   language,
@@ -35,11 +50,42 @@ export function CodeEditorPanel({
   isSubmitting: boolean;
   disabled: boolean;
 }) {
+  const [fontSize, setFontSize] = useState<number>(readStoredFontSize);
+
+  const changeFontSize = (delta: number) => {
+    setFontSize((prev) => {
+      const next = Math.min(20, Math.max(12, prev + delta));
+      try {
+        window.localStorage.setItem(FONT_SIZE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  // Keyboard shortcuts: Cmd/Ctrl+Enter -> Run, Cmd/Ctrl+Shift+Enter -> Submit
+  useEffect(() => {
+    if (disabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (!isSubmitting && !isRunning) onSubmit();
+        } else {
+          if (!isRunning && !isSubmitting) onRun();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [disabled, isRunning, isSubmitting, onRun, onSubmit]);
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-canvas">
-      {/* Editor Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3 py-2">
-        <div className="flex items-center gap-2">
+    <div className="flex h-full min-h-0 flex-col bg-[#0B0D12]">
+      {/* Minimal IDE Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-[#11141C] px-3 py-1.5">
+        <div className="flex items-center gap-1.5">
           <label htmlFor="battle-language" className="sr-only">
             Language
           </label>
@@ -47,7 +93,7 @@ export function CodeEditorPanel({
             id="battle-language"
             value={language}
             onChange={(e) => onLanguageChange(e.target.value as Language)}
-            className="rounded-md border border-border-strong bg-canvas px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-accent focus:outline-none"
+            className="rounded border border-border-strong bg-[#0B0D12] px-2.5 py-1 font-mono text-xs text-slate-100 focus:border-accent focus:outline-none"
           >
             {supportedLanguages.map((lang) => (
               <option key={lang} value={lang}>
@@ -55,6 +101,31 @@ export function CodeEditorPanel({
               </option>
             ))}
           </select>
+
+          <div
+            className="hidden items-center rounded border border-border-subtle bg-[#0B0D12] sm:inline-flex"
+            aria-label="Editor font size"
+          >
+            <button
+              type="button"
+              onClick={() => changeFontSize(-1)}
+              aria-label="Decrease font size"
+              className="px-1.5 py-1 text-slate-400 hover:text-white"
+            >
+              <Minus className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <span className="px-1 font-mono text-[11px] text-slate-300">
+              {fontSize}
+            </span>
+            <button
+              type="button"
+              onClick={() => changeFontSize(1)}
+              aria-label="Increase font size"
+              className="px-1.5 py-1 text-slate-400 hover:text-white"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
 
           <Button
             type="button"
@@ -65,11 +136,14 @@ export function CodeEditorPanel({
             aria-label="Reset code"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Reset</span>
+            <span className="hidden md:inline">Reset</span>
           </Button>
         </div>
 
         <div className="flex items-center gap-2">
+          <span className="hidden font-mono text-[10px] text-slate-500 xl:inline">
+            ⌘↵ Run · ⌘⇧↵ Submit
+          </span>
           <Button
             type="button"
             variant="secondary"
@@ -96,10 +170,10 @@ export function CodeEditorPanel({
       </div>
 
       {/* Lazy-loaded Monaco Editor */}
-      <div className="min-h-[260px] flex-1 overflow-hidden">
+      <div className="min-h-[260px] flex-1 overflow-hidden bg-[#1E1E1E]">
         <Suspense
           fallback={
-            <div className="flex h-full items-center justify-center bg-canvas font-mono text-xs text-slate-400">
+            <div className="flex h-full items-center justify-center bg-[#0B0D12] font-mono text-xs text-slate-400">
               Loading editor...
             </div>
           }
@@ -112,9 +186,16 @@ export function CodeEditorPanel({
             onChange={(value) => onCodeChange(value ?? '')}
             options={{
               minimap: { enabled: false },
-              fontSize: 13,
-              fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+              fontSize,
+              fontFamily:
+                "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+              fontLigatures: true,
               lineNumbers: 'on',
+              lineNumbersMinChars: 3,
+              padding: { top: 12, bottom: 12 },
+              renderLineHighlight: 'line',
+              smoothScrolling: true,
+              cursorSmoothCaretAnimation: 'on',
               scrollBeyondLastLine: false,
               automaticLayout: true,
               tabSize: language === 'PYTHON3' ? 4 : 2,

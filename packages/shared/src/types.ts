@@ -314,3 +314,24 @@ export interface AdminPagination {
   total: number;
   totalPages: number;
 }
+
+export interface AdminSubmissionDetailDTO {
+  id: string;
+  userId: string;
+  username: string;
+  language: Language;
+  code: string;
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  sequenceNumber: number;
+  executionTime: number | null;
+  memoryUsed: number | null;
+  errorMessage: string | null;
+  receivedAt: string;
+  judgedAt: string | null;
+}
+
+export interface AdminMatchDetailDTO extends AdminMatchItemDTO {
+  submissions: AdminSubmissionDetailDTO[];
+}

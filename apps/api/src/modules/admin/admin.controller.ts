@@ -16,6 +16,7 @@ import {
   deleteAdminProblem,
   deleteAdminTestCase,
   forceCancelAdminMatch,
+  getAdminMatchDetail,
   getAdminOverview,
   getAdminProblemById,
   listAdminAuditLogs,
@@ -212,6 +213,15 @@ export const listMatchesHandler: RequestHandler = async (req, res, next) => {
     const query = parseQuery(adminMatchesQuerySchema, req.query);
     const data = await listAdminMatches(query);
     res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getMatchDetailHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const match = await getAdminMatchDetail(getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { match } });
   } catch (err) {
     next(err);
   }

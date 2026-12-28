@@ -1,5 +1,6 @@
 import type {
   AdminAuditLogDTO,
+  AdminMatchDetailDTO,
   AdminMatchItemDTO,
   AdminOverviewDTO,
   AdminProblemDetailDTO,
@@ -22,7 +23,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../features/auth/AuthContext';
-import { DifficultyBadge } from '../features/battle/VerdictBadge';
+import { DifficultyBadge, VerdictBadge } from '../features/battle/VerdictBadge';
 import { adminApi } from '../services/admin';
 import { ApiClientError } from '../services/api';
 
@@ -41,11 +42,14 @@ export function AdminPage() {
   const [users, setUsers] = useState<AdminUserDTO[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [matches, setMatches] = useState<AdminMatchItemDTO[]>([]);
+  const [selectedMatch, setSelectedMatch] =
+    useState<AdminMatchDetailDTO | null>(null);
   const [matchStatus, setMatchStatus] = useState('');
   const [logs, setLogs] = useState<AdminAuditLogDTO[]>([]);
 
-  // New problem form state
+  // Create / edit problem form state
   const [showCreateProblem, setShowCreateProblem] = useState(false);
+  const [editingProblemId, setEditingProblemId] = useState<string | null>(null);
   const [pTitle, setPTitle] = useState('');
   const [pSlug, setPSlug] = useState('');
   const [pDifficulty, setPDifficulty] = useState<Difficulty>('EASY');
@@ -105,7 +109,7 @@ export function AdminPage() {
     e.preventDefault();
     setError(null);
     try {
-      await adminApi.createProblem({
+      const payload = {
         title: pTitle,
         slug: pSlug,
         difficulty: pDifficulty,
@@ -115,21 +119,54 @@ export function AdminPage() {
         constraints: pConstraints,
         timeLimitMs: 2000,
         memoryLimitMb: 256,
-        supportedLanguages: ['PYTHON3', 'CPP17'],
+        supportedLanguages: ['PYTHON3', 'CPP17'] as Array<'PYTHON3' | 'CPP17'>,
         starterCode: {
-          PYTHON3: 'import sys\n\ndef solve():\n    pass\n\nif __name__ == "__main__":\n    solve()\n',
-          CPP17: '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+          PYTHON3:
+            'import sys\n\ndef solve():\n    pass\n\nif __name__ == "__main__":\n    solve()\n',
+          CPP17:
+            '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         },
         examples: [{ input: pExIn, output: pExOut }],
-      });
+      };
+
+      if (editingProblemId) {
+        await adminApi.updateProblem(editingProblemId, payload);
+        setNotice('Problem updated successfully.');
+        await handleSelectProblem(editingProblemId);
+      } else {
+        await adminApi.createProblem(payload);
+        setNotice('Problem created successfully.');
+      }
+
       setShowCreateProblem(false);
+      setEditingProblemId(null);
       setPTitle('');
       setPSlug('');
       setPStatement('');
       setPExIn('');
       setPExOut('');
-      setNotice('Problem created successfully.');
       await loadTab('problems');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleStartEditProblem = async (id: string) => {
+    setError(null);
+    try {
+      const { problem } = await adminApi.getProblem(id);
+      setSelectedProblem(problem);
+      setEditingProblemId(problem.id);
+      setPTitle(problem.title);
+      setPSlug(problem.slug);
+      setPDifficulty(problem.difficulty);
+      setPStatement(problem.statement);
+      setPInputFormat(problem.inputFormat);
+      setPOutputFormat(problem.outputFormat);
+      setPConstraints(problem.constraints);
+      setPExIn(problem.examples[0]?.input ?? '');
+      setPExOut(problem.examples[0]?.output ?? '');
+      setShowCreateProblem(true);
     } catch (err) {
       flashError(err);
     }
@@ -226,6 +263,20 @@ export function AdminPage() {
       await adminApi.cancelMatch(matchId);
       setNotice('Match force-cancelled.');
       await loadTab('matches');
+      if (selectedMatch?.id === matchId) {
+        const { match } = await adminApi.getMatch(matchId);
+        setSelectedMatch(match);
+      }
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleInspectMatch = async (matchId: string) => {
+    setError(null);
+    try {
+      const { match } = await adminApi.getMatch(matchId);
+      setSelectedMatch(match);
     } catch (err) {
       flashError(err);
     }
@@ -442,7 +493,7 @@ export function AdminPage() {
                   />
                 </div>
                 <Button type="submit" size="sm">
-                  Create problem
+                  {editingProblemId ? 'Save changes' : 'Create problem'}
                 </Button>
               </form>
             )}
@@ -470,18 +521,29 @@ export function AdminPage() {
                         · {p.matchCount} matches
                       </p>
                     </button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Delete ${p.title}`}
-                      onClick={() => void handleDeleteProblem(p.id)}
-                    >
-                      <Trash2
-                        className="h-3.5 w-3.5 text-danger"
-                        aria-hidden="true"
-                      />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Edit ${p.title}`}
+                        onClick={() => void handleStartEditProblem(p.id)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Delete ${p.title}`}
+                        onClick={() => void handleDeleteProblem(p.id)}
+                      >
+                        <Trash2
+                          className="h-3.5 w-3.5 text-danger"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -676,54 +738,120 @@ export function AdminPage() {
               <option value="EXPIRED">EXPIRED</option>
             </select>
 
-            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-              {matches.map((m) => {
-                const isActive =
-                  m.status === 'WAITING' ||
-                  m.status === 'COUNTDOWN' ||
-                  m.status === 'LIVE';
-                return (
-                  <div
-                    key={m.id}
-                    className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-white">
-                          {m.roomCode}
-                        </span>
-                        <span className="rounded border border-accent/30 bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                          {m.status}
-                        </span>
-                        {m.problemTitle && (
-                          <span className="text-slate-300">
-                            {m.problemTitle}
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+                {matches.map((m) => {
+                  const isActive =
+                    m.status === 'WAITING' ||
+                    m.status === 'COUNTDOWN' ||
+                    m.status === 'LIVE';
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleInspectMatch(m.id)}
+                        className="min-w-0 text-left hover:text-accent"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold text-white">
+                            {m.roomCode}
                           </span>
-                        )}
-                      </div>
+                          <span className="rounded border border-accent/30 bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                            {m.status}
+                          </span>
+                          {m.problemTitle && (
+                            <span className="text-slate-300">
+                              {m.problemTitle}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-slate-400">
+                          Players:{' '}
+                          {m.players.map((p) => p.username).join(', ') ||
+                            'None'}{' '}
+                          · {m.submissionCount} submissions
+                        </p>
+                      </button>
+                      {isActive && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleCancelMatch(m.id)}
+                        >
+                          <XCircle
+                            className="h-3.5 w-3.5 text-danger"
+                            aria-hidden="true"
+                          />
+                          Force cancel
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-lg border border-border-subtle bg-surface p-4 text-xs">
+                {!selectedMatch ? (
+                  <p className="py-10 text-center text-slate-400">
+                    Click any match to inspect players and submitted source
+                    code.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="border-b border-border-subtle pb-3">
+                      <h3 className="font-mono text-sm font-semibold text-white">
+                        Room {selectedMatch.roomCode} · {selectedMatch.status}
+                      </h3>
                       <p className="mt-0.5 text-slate-400">
-                        Players:{' '}
-                        {m.players.map((p) => p.username).join(', ') || 'None'}{' '}
-                        · {m.submissionCount} submissions
+                        {selectedMatch.problemTitle ?? 'No problem assigned'} ·{' '}
+                        {selectedMatch.submissions.length} submissions
                       </p>
                     </div>
-                    {isActive && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void handleCancelMatch(m.id)}
-                      >
-                        <XCircle
-                          className="h-3.5 w-3.5 text-danger"
-                          aria-hidden="true"
-                        />
-                        Force cancel
-                      </Button>
+
+                    {selectedMatch.submissions.length === 0 ? (
+                      <p className="text-slate-400">
+                        No submissions recorded in this match.
+                      </p>
+                    ) : (
+                      <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                        {selectedMatch.submissions.map((sub) => (
+                          <div
+                            key={sub.id}
+                            className="rounded-md border border-border-subtle bg-[#0B0D12] p-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-medium text-white">
+                                  {sub.username}
+                                </span>
+                                <VerdictBadge verdict={sub.verdict} />
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  {sub.language}
+                                </span>
+                              </div>
+                              <span className="font-mono text-slate-300">
+                                {sub.passed}/{sub.total} passed
+                              </span>
+                            </div>
+                            <pre className="mt-2 max-h-56 overflow-auto rounded border border-border-subtle bg-[#11141C] p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+                              {sub.code}
+                            </pre>
+                            {sub.errorMessage && (
+                              <pre className="mt-2 overflow-x-auto rounded bg-danger/10 p-2 font-mono text-[11px] text-red-300">
+                                {sub.errorMessage}
+                              </pre>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
-                );
-              })}
+                )}
+              </div>
             </div>
           </div>
         )}

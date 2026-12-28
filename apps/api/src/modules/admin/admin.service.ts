@@ -2,6 +2,7 @@ import type {
   AdminAuditLogDTO,
   AdminCreateProblemInput,
   AdminCreateTestCaseInput,
+  AdminMatchDetailDTO,
   AdminMatchesQuery,
   AdminMatchItemDTO,
   AdminOverviewDTO,
@@ -782,6 +783,88 @@ export async function forceCancelAdminMatch(
     createdAt: updated.createdAt.toISOString(),
     startedAt: updated.startedAt ? updated.startedAt.toISOString() : null,
     finishedAt: updated.finishedAt ? updated.finishedAt.toISOString() : null,
+  };
+}
+
+export async function getAdminMatchDetail(
+  matchId: string,
+): Promise<AdminMatchDetailDTO> {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      roomCode: true,
+      status: true,
+      endReason: true,
+      winnerId: true,
+      createdAt: true,
+      startedAt: true,
+      finishedAt: true,
+      problem: { select: { title: true } },
+      players: {
+        select: {
+          userId: true,
+          user: { select: { username: true } },
+        },
+        orderBy: { joinedAt: 'asc' },
+      },
+      submissions: {
+        orderBy: { sequenceNumber: 'desc' },
+        select: {
+          id: true,
+          userId: true,
+          language: true,
+          code: true,
+          verdict: true,
+          passed: true,
+          total: true,
+          sequenceNumber: true,
+          executionTime: true,
+          memoryUsed: true,
+          errorMessage: true,
+          receivedAt: true,
+          judgedAt: true,
+          user: { select: { username: true } },
+        },
+      },
+    },
+  });
+
+  if (!match) {
+    throw new AppError(404, 'MATCH_NOT_FOUND', 'Match not found');
+  }
+
+  return {
+    id: match.id,
+    roomCode: match.roomCode,
+    status: match.status,
+    endReason: match.endReason,
+    winnerId: match.winnerId,
+    problemTitle: match.problem?.title ?? null,
+    players: match.players.map((p) => ({
+      userId: p.userId,
+      username: p.user.username,
+    })),
+    submissionCount: match.submissions.length,
+    createdAt: match.createdAt.toISOString(),
+    startedAt: match.startedAt ? match.startedAt.toISOString() : null,
+    finishedAt: match.finishedAt ? match.finishedAt.toISOString() : null,
+    submissions: match.submissions.map((s) => ({
+      id: s.id,
+      userId: s.userId,
+      username: s.user.username,
+      language: s.language,
+      code: s.code,
+      verdict: s.verdict,
+      passed: s.passed,
+      total: s.total,
+      sequenceNumber: s.sequenceNumber,
+      executionTime: s.executionTime,
+      memoryUsed: s.memoryUsed,
+      errorMessage: s.errorMessage,
+      receivedAt: s.receivedAt.toISOString(),
+      judgedAt: s.judgedAt ? s.judgedAt.toISOString() : null,
+    })),
   };
 }
 

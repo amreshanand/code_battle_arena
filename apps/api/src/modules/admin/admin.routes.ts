@@ -17,6 +17,7 @@ import {
   deleteProblemHandler,
   deleteTestCaseHandler,
   getOverviewHandler,
+  getMatchDetailHandler,
   getProblemHandler,
   listAuditLogsHandler,
   listMatchesHandler,
@@ -90,6 +91,11 @@ adminRouter.delete(
 );
 
 adminRouter.get('/matches', listMatchesHandler);
+adminRouter.get(
+  '/matches/:id',
+  validateParams(adminIdParamSchema),
+  getMatchDetailHandler,
+);
 adminRouter.post(
   '/matches/:id/cancel',
   validateParams(adminIdParamSchema),

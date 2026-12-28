@@ -69,6 +69,30 @@ export function BattlePage() {
   const [isRunning, setIsRunning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [splitPercent, setSplitPercent] = useState<number>(42);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const draggingRef = useRef(false);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current || !workspaceRef.current) return;
+      const rect = workspaceRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      setSplitPercent(Math.min(65, Math.max(28, pct)));
+    };
+    const onMouseUp = () => {
+      draggingRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
 
   const authRetryCountRef = useRef(0);
   const loadedProblemIdRef = useRef<string | null>(null);
@@ -555,13 +579,17 @@ export function BattlePage() {
         ))}
       </div>
 
-      {/* Main Workspace */}
-      <main className="grid min-h-0 flex-1 lg:grid-cols-12">
+      {/* Main Workspace (Resizable Split Pane on Desktop) */}
+      <main
+        ref={workspaceRef}
+        className="flex min-h-0 flex-1 flex-col lg:flex-row"
+      >
         {/* Left: Problem Statement */}
         <section
           aria-label="Problem description"
-          className={`min-h-0 overflow-y-auto border-border-subtle bg-surface lg:col-span-5 lg:block lg:border-r ${
-            mobilePane === 'problem' ? 'block' : 'hidden'
+          style={{ flexBasis: `${splitPercent}%` }}
+          className={`min-h-0 overflow-y-auto border-border-subtle bg-surface lg:block lg:shrink-0 lg:grow-0 lg:border-r ${
+            mobilePane === 'problem' ? 'block flex-1' : 'hidden'
           }`}
         >
           <ProblemPanel
@@ -570,8 +598,21 @@ export function BattlePage() {
           />
         </section>
 
+        {/* Draggable Splitter (Desktop only) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize problem and editor panels"
+          onMouseDown={() => {
+            draggingRef.current = true;
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+          }}
+          className="hidden w-1.5 shrink-0 cursor-col-resize bg-[#11141C] transition-colors hover:bg-accent/60 lg:block"
+        />
+
         {/* Right: Code Editor + Output */}
-        <section className="flex min-h-0 flex-col lg:col-span-7">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             className={`min-h-0 flex-[3] border-b border-border-subtle lg:block ${
               mobilePane === 'code' ? 'flex flex-1 flex-col' : 'hidden'
