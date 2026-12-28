@@ -1,6 +1,9 @@
 export const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 
+export const USER_ROLES = ['USER', 'ADMIN'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
 export const LANGUAGES = ['PYTHON3', 'CPP17'] as const;
 export type Language = (typeof LANGUAGES)[number];
 

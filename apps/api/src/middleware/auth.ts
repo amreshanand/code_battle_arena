@@ -37,6 +37,8 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
         id: true,
         username: true,
         email: true,
+        role: true,
+        isSuspended: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -46,10 +48,20 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
     }
 
+    if (user.isSuspended) {
+      throw new AppError(
+        403,
+        'ACCOUNT_SUSPENDED',
+        'This account has been suspended by an administrator',
+      );
+    }
+
     req.user = {
       id: user.id,
       username: user.username,
       email: user.email,
+      role: user.role,
+      isSuspended: user.isSuspended,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     };
@@ -58,4 +70,18 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   } catch (err) {
     next(err);
   }
+};
+
+export const requireAdmin: RequestHandler = (req, _res, next) => {
+  if (!req.user) {
+    next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
+    return;
+  }
+  if (req.user.role !== 'ADMIN') {
+    next(
+      new AppError(403, 'FORBIDDEN', 'Administrator access is required'),
+    );
+    return;
+  }
+  next();
 };

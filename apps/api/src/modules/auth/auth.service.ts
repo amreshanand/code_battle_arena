@@ -32,6 +32,8 @@ function toAuthUserDTO(user: {
   id: string;
   username: string;
   email: string;
+  role: 'USER' | 'ADMIN';
+  isSuspended: boolean;
   createdAt: Date;
   updatedAt: Date;
 }): AuthUserDTO {
@@ -39,6 +41,8 @@ function toAuthUserDTO(user: {
     id: user.id,
     username: user.username,
     email: user.email,
+    role: user.role,
+    isSuspended: user.isSuspended,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
@@ -109,6 +113,8 @@ export async function signupUser(
           id: true,
           username: true,
           email: true,
+          role: true,
+          isSuspended: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -163,6 +169,8 @@ export async function loginUser(
       username: true,
       email: true,
       passwordHash: true,
+      role: true,
+      isSuspended: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -178,6 +186,14 @@ export async function loginUser(
       401,
       'INVALID_CREDENTIALS',
       'Invalid email/username or password',
+    );
+  }
+
+  if (user.isSuspended) {
+    throw new AppError(
+      403,
+      'ACCOUNT_SUSPENDED',
+      'This account has been suspended by an administrator',
     );
   }
 
@@ -223,6 +239,8 @@ export async function refreshAuthSession(
           id: true,
           username: true,
           email: true,
+          role: true,
+          isSuspended: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -232,6 +250,22 @@ export async function refreshAuthSession(
 
   if (!existingSession) {
     throw new AppError(401, 'REFRESH_TOKEN_INVALID', 'Invalid refresh token');
+  }
+
+  if (existingSession.user.isSuspended) {
+    await prisma.refreshSession.updateMany({
+      where: {
+        userId: existingSession.userId,
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+    disconnectUserSockets(existingSession.userId);
+    throw new AppError(
+      403,
+      'ACCOUNT_SUSPENDED',
+      'This account has been suspended by an administrator',
+    );
   }
 
   // Reuse detection: if an already-revoked token is replayed, revoke the entire family.

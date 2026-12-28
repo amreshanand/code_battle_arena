@@ -46,6 +46,17 @@ export function Navbar() {
                   Profile
                 </Button>
               </Link>
+              {user.role === 'ADMIN' && (
+                <Link to="/admin">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-2 text-[11px] text-accent sm:px-3 sm:text-xs"
+                  >
+                    Admin
+                  </Button>
+                </Link>
+              )}
               <Button
                 variant="secondary"
                 size="sm"

@@ -1,0 +1,764 @@
+import type {
+  AdminAuditLogDTO,
+  AdminMatchItemDTO,
+  AdminOverviewDTO,
+  AdminProblemDetailDTO,
+  AdminProblemListItemDTO,
+  AdminUserDTO,
+  Difficulty,
+} from '@code-battle-arena/shared';
+import {
+  Activity,
+  Ban,
+  BookOpen,
+  ClipboardList,
+  Plus,
+  Shield,
+  Trash2,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Navbar } from '../components/Navbar';
+import { Button } from '../components/ui/Button';
+import { useAuth } from '../features/auth/AuthContext';
+import { DifficultyBadge } from '../features/battle/VerdictBadge';
+import { adminApi } from '../services/admin';
+import { ApiClientError } from '../services/api';
+
+type AdminTab = 'overview' | 'problems' | 'users' | 'matches' | 'audit';
+
+export function AdminPage() {
+  const { user: currentAdmin } = useAuth();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<AdminOverviewDTO | null>(null);
+  const [problems, setProblems] = useState<AdminProblemListItemDTO[]>([]);
+  const [selectedProblem, setSelectedProblem] =
+    useState<AdminProblemDetailDTO | null>(null);
+  const [users, setUsers] = useState<AdminUserDTO[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [matches, setMatches] = useState<AdminMatchItemDTO[]>([]);
+  const [matchStatus, setMatchStatus] = useState('');
+  const [logs, setLogs] = useState<AdminAuditLogDTO[]>([]);
+
+  // New problem form state
+  const [showCreateProblem, setShowCreateProblem] = useState(false);
+  const [pTitle, setPTitle] = useState('');
+  const [pSlug, setPSlug] = useState('');
+  const [pDifficulty, setPDifficulty] = useState<Difficulty>('EASY');
+  const [pStatement, setPStatement] = useState('');
+  const [pInputFormat, setPInputFormat] = useState('Standard input');
+  const [pOutputFormat, setPOutputFormat] = useState('Standard output');
+  const [pConstraints, setPConstraints] = useState('1 <= n <= 10^5');
+  const [pExIn, setPExIn] = useState('');
+  const [pExOut, setPExOut] = useState('');
+
+  // New test case form state
+  const [tcInput, setTcInput] = useState('');
+  const [tcExpected, setTcExpected] = useState('');
+  const [tcHidden, setTcHidden] = useState(true);
+
+  const flashError = (err: unknown) => {
+    setNotice(null);
+    setError(err instanceof ApiClientError ? err.message : 'Request failed');
+  };
+
+  const loadTab = useCallback(
+    async (active: AdminTab) => {
+      setError(null);
+      try {
+        if (active === 'overview') {
+          const { overview: data } = await adminApi.getOverview();
+          setOverview(data);
+        } else if (active === 'problems') {
+          const { problems: list } = await adminApi.listProblems();
+          setProblems(list);
+        } else if (active === 'users') {
+          const res = await adminApi.listUsers({
+            search: userSearch.trim() || undefined,
+          });
+          setUsers(res.users);
+        } else if (active === 'matches') {
+          const res = await adminApi.listMatches({
+            status: matchStatus || undefined,
+          });
+          setMatches(res.matches);
+        } else if (active === 'audit') {
+          const res = await adminApi.listAuditLogs(1);
+          setLogs(res.logs);
+        }
+      } catch (err) {
+        flashError(err);
+      }
+    },
+    [userSearch, matchStatus],
+  );
+
+  useEffect(() => {
+    void loadTab(tab);
+  }, [tab, loadTab]);
+
+  const handleCreateProblem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await adminApi.createProblem({
+        title: pTitle,
+        slug: pSlug,
+        difficulty: pDifficulty,
+        statement: pStatement,
+        inputFormat: pInputFormat,
+        outputFormat: pOutputFormat,
+        constraints: pConstraints,
+        timeLimitMs: 2000,
+        memoryLimitMb: 256,
+        supportedLanguages: ['PYTHON3', 'CPP17'],
+        starterCode: {
+          PYTHON3: 'import sys\n\ndef solve():\n    pass\n\nif __name__ == "__main__":\n    solve()\n',
+          CPP17: '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        },
+        examples: [{ input: pExIn, output: pExOut }],
+      });
+      setShowCreateProblem(false);
+      setPTitle('');
+      setPSlug('');
+      setPStatement('');
+      setPExIn('');
+      setPExOut('');
+      setNotice('Problem created successfully.');
+      await loadTab('problems');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleSelectProblem = async (id: string) => {
+    setError(null);
+    try {
+      const { problem } = await adminApi.getProblem(id);
+      setSelectedProblem(problem);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleDeleteProblem = async (id: string) => {
+    if (!window.confirm('Delete this problem and all its test cases?')) return;
+    try {
+      await adminApi.deleteProblem(id);
+      if (selectedProblem?.id === id) setSelectedProblem(null);
+      setNotice('Problem deleted.');
+      await loadTab('problems');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleAddTestCase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProblem) return;
+    try {
+      const nextIndex =
+        selectedProblem.testCases.length === 0
+          ? 0
+          : Math.max(...selectedProblem.testCases.map((t) => t.orderIndex)) + 1;
+      await adminApi.createTestCase(selectedProblem.id, {
+        orderIndex: nextIndex,
+        input: tcInput,
+        expectedOutput: tcExpected,
+        isHidden: tcHidden,
+        points: 1,
+      });
+      setTcInput('');
+      setTcExpected('');
+      setNotice('Test case added.');
+      await handleSelectProblem(selectedProblem.id);
+      await loadTab('problems');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleDeleteTestCase = async (tcId: string) => {
+    if (!selectedProblem) return;
+    if (!window.confirm('Delete this test case?')) return;
+    try {
+      await adminApi.deleteTestCase(tcId);
+      setNotice('Test case deleted.');
+      await handleSelectProblem(selectedProblem.id);
+      await loadTab('problems');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleToggleRole = async (target: AdminUserDTO) => {
+    const nextRole = target.role === 'ADMIN' ? 'USER' : 'ADMIN';
+    try {
+      await adminApi.updateUserRole(target.id, nextRole);
+      setNotice(`Updated ${target.username} to ${nextRole}.`);
+      await loadTab('users');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleToggleSuspend = async (target: AdminUserDTO) => {
+    try {
+      await adminApi.updateUserSuspension(target.id, !target.isSuspended);
+      setNotice(
+        !target.isSuspended
+          ? `Suspended ${target.username} and revoked active sessions.`
+          : `Unsuspended ${target.username}.`,
+      );
+      await loadTab('users');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleCancelMatch = async (matchId: string) => {
+    if (!window.confirm('Force-cancel this active match?')) return;
+    try {
+      await adminApi.cancelMatch(matchId);
+      setNotice('Match force-cancelled.');
+      await loadTab('matches');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const tabs: Array<{ id: AdminTab; label: string; Icon: typeof Shield }> = [
+    { id: 'overview', label: 'Overview', Icon: Activity },
+    { id: 'problems', label: 'Problems', Icon: BookOpen },
+    { id: 'users', label: 'Users', Icon: Users },
+    { id: 'matches', label: 'Matches', Icon: Shield },
+    { id: 'audit', label: 'Audit Log', Icon: ClipboardList },
+  ];
+
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-canvas text-slate-100">
+      <Navbar />
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-5">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-wider text-accent">
+              Administrator Console
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold text-white">
+              Platform Control Panel
+            </h1>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div
+          className="mt-5 flex flex-wrap gap-2 border-b border-border-subtle pb-3"
+          role="tablist"
+        >
+          {tabs.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => {
+                setNotice(null);
+                setTab(id);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                tab === id
+                  ? 'border-accent/40 bg-accent-muted text-accent'
+                  : 'border-border-subtle bg-surface text-slate-300 hover:bg-surface-elevated'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <p
+            role="alert"
+            className="mt-4 rounded-md border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm text-red-300"
+          >
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p
+            role="status"
+            className="mt-4 rounded-md border border-success/40 bg-success/10 px-4 py-2.5 text-sm text-emerald-300"
+          >
+            {notice}
+          </p>
+        )}
+
+        {/* OVERVIEW */}
+        {tab === 'overview' && overview && (
+          <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="rounded-lg border border-border-subtle bg-surface p-4">
+              <p className="text-xs text-slate-400">Total Users</p>
+              <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                {overview.users.total}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {overview.users.admins} admin · {overview.users.suspended}{' '}
+                suspended
+              </p>
+            </div>
+            <div className="rounded-lg border border-border-subtle bg-surface p-4">
+              <p className="text-xs text-slate-400">Problems</p>
+              <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                {overview.problems.total}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {overview.problems.testCases} tests (
+                {overview.problems.hiddenTestCases} hidden)
+              </p>
+            </div>
+            <div className="rounded-lg border border-border-subtle bg-surface p-4">
+              <p className="text-xs text-slate-400">Active Matches</p>
+              <p className="mt-2 font-mono text-2xl font-semibold text-accent">
+                {overview.matches.waiting +
+                  overview.matches.countdown +
+                  overview.matches.live}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {overview.matches.finished} finished · {overview.matches.total}{' '}
+                total
+              </p>
+            </div>
+            <div className="rounded-lg border border-border-subtle bg-surface p-4">
+              <p className="text-xs text-slate-400">Submissions</p>
+              <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                {overview.submissions.total}
+              </p>
+              <p className="mt-1 text-xs text-emerald-300">
+                {overview.submissions.accepted} accepted
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* PROBLEMS & TEST CASES */}
+        {tab === 'problems' && (
+          <div className="mt-6 space-y-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">
+                Problem Bank ({problems.length})
+              </h2>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setShowCreateProblem((v) => !v)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {showCreateProblem ? 'Close form' : 'New problem'}
+              </Button>
+            </div>
+
+            {showCreateProblem && (
+              <form
+                onSubmit={handleCreateProblem}
+                className="space-y-3 rounded-lg border border-border-strong bg-surface p-5 text-xs"
+              >
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <input
+                    required
+                    placeholder="Title"
+                    value={pTitle}
+                    onChange={(e) => setPTitle(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                  />
+                  <input
+                    required
+                    placeholder="slug-kebab-case"
+                    value={pSlug}
+                    onChange={(e) => setPSlug(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 font-mono text-white"
+                  />
+                  <select
+                    value={pDifficulty}
+                    onChange={(e) =>
+                      setPDifficulty(e.target.value as Difficulty)
+                    }
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                  >
+                    <option value="EASY">EASY</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="HARD">HARD</option>
+                  </select>
+                </div>
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="Problem statement"
+                  value={pStatement}
+                  onChange={(e) => setPStatement(e.target.value)}
+                  className="w-full rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                />
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <input
+                    required
+                    placeholder="Input format"
+                    value={pInputFormat}
+                    onChange={(e) => setPInputFormat(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                  />
+                  <input
+                    required
+                    placeholder="Output format"
+                    value={pOutputFormat}
+                    onChange={(e) => setPOutputFormat(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                  />
+                  <input
+                    required
+                    placeholder="Constraints"
+                    value={pConstraints}
+                    onChange={(e) => setPConstraints(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 text-white"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <textarea
+                    rows={2}
+                    placeholder="Example input"
+                    value={pExIn}
+                    onChange={(e) => setPExIn(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 font-mono text-white"
+                  />
+                  <textarea
+                    rows={2}
+                    placeholder="Example output"
+                    value={pExOut}
+                    onChange={(e) => setPExOut(e.target.value)}
+                    className="rounded border border-border-strong bg-canvas px-3 py-2 font-mono text-white"
+                  />
+                </div>
+                <Button type="submit" size="sm">
+                  Create problem
+                </Button>
+              </form>
+            )}
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+                {problems.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleSelectProblem(p.id)}
+                      className="min-w-0 text-left hover:text-accent"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium text-white">
+                          {p.title}
+                        </span>
+                        <DifficultyBadge difficulty={p.difficulty} />
+                      </div>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                        {p.publicTestCases} public · {p.hiddenTestCases} hidden
+                        · {p.matchCount} matches
+                      </p>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Delete ${p.title}`}
+                      onClick={() => void handleDeleteProblem(p.id)}
+                    >
+                      <Trash2
+                        className="h-3.5 w-3.5 text-danger"
+                        aria-hidden="true"
+                      />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-lg border border-border-subtle bg-surface p-4 text-xs">
+                {!selectedProblem ? (
+                  <p className="py-8 text-center text-slate-400">
+                    Select a problem to manage its public and hidden test cases.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white">
+                        {selectedProblem.title}
+                      </h3>
+                      <p className="font-mono text-[11px] text-slate-400">
+                        {selectedProblem.slug} ·{' '}
+                        {selectedProblem.testCases.length} test cases
+                      </p>
+                    </div>
+
+                    <form
+                      onSubmit={handleAddTestCase}
+                      className="space-y-2 rounded border border-border-strong bg-canvas p-3"
+                    >
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="stdin input"
+                        value={tcInput}
+                        onChange={(e) => setTcInput(e.target.value)}
+                        className="w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-white"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="expected stdout"
+                        value={tcExpected}
+                        onChange={(e) => setTcExpected(e.target.value)}
+                        className="w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-white"
+                      />
+                      <div className="flex items-center justify-between">
+                        <label className="inline-flex items-center gap-2 text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={tcHidden}
+                            onChange={(e) => setTcHidden(e.target.checked)}
+                          />
+                          Hidden test case
+                        </label>
+                        <Button type="submit" size="sm">
+                          Add test case
+                        </Button>
+                      </div>
+                    </form>
+
+                    <div className="max-h-72 divide-y divide-border-subtle overflow-y-auto rounded border border-border-subtle">
+                      {selectedProblem.testCases.map((tc) => (
+                        <div
+                          key={tc.id}
+                          className="flex items-start justify-between gap-2 p-2.5"
+                        >
+                          <div className="min-w-0">
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                                tc.isHidden
+                                  ? 'border-warning/40 bg-warning/10 text-amber-300'
+                                  : 'border-success/40 bg-success/10 text-emerald-300'
+                              }`}
+                            >
+                              #{tc.orderIndex}{' '}
+                              {tc.isHidden ? 'HIDDEN' : 'PUBLIC'}
+                            </span>
+                            <pre className="mt-1 truncate font-mono text-[11px] text-slate-300">
+                              in: {tc.input.replaceAll('\n', '\\n')} → out:{' '}
+                              {tc.expectedOutput.replaceAll('\n', '\\n')}
+                            </pre>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Delete test case ${tc.orderIndex}`}
+                            onClick={() => void handleDeleteTestCase(tc.id)}
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5 text-danger"
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* USERS */}
+        {tab === 'users' && (
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="search"
+                placeholder="Search username or email..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                className="w-full rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white sm:w-72"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadTab('users')}
+              >
+                Search
+              </Button>
+            </div>
+
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+              {users.map((u) => {
+                const isSelf = u.id === currentAdmin?.id;
+                return (
+                  <div
+                    key={u.id}
+                    className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-medium text-white">
+                          {u.username}
+                        </span>
+                        <span className="rounded border border-border-strong bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                          {u.role}
+                        </span>
+                        {u.isSuspended && (
+                          <span className="rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 font-mono text-[10px] text-red-300">
+                            SUSPENDED
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 break-all text-slate-400">
+                        {u.email} · {u.matchCount} matches · {u.submissionCount}{' '}
+                        submissions
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={isSelf && u.role === 'ADMIN'}
+                        onClick={() => void handleToggleRole(u)}
+                      >
+                        {u.role === 'ADMIN' ? 'Demote' : 'Make Admin'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={isSelf && !u.isSuspended}
+                        onClick={() => void handleToggleSuspend(u)}
+                      >
+                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                        {u.isSuspended ? 'Unsuspend' : 'Suspend'}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* MATCHES */}
+        {tab === 'matches' && (
+          <div className="mt-6 space-y-4">
+            <select
+              aria-label="Filter matches by status"
+              value={matchStatus}
+              onChange={(e) => setMatchStatus(e.target.value)}
+              className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white"
+            >
+              <option value="">All statuses</option>
+              <option value="WAITING">WAITING</option>
+              <option value="COUNTDOWN">COUNTDOWN</option>
+              <option value="LIVE">LIVE</option>
+              <option value="FINISHED">FINISHED</option>
+              <option value="CANCELLED">CANCELLED</option>
+              <option value="EXPIRED">EXPIRED</option>
+            </select>
+
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+              {matches.map((m) => {
+                const isActive =
+                  m.status === 'WAITING' ||
+                  m.status === 'COUNTDOWN' ||
+                  m.status === 'LIVE';
+                return (
+                  <div
+                    key={m.id}
+                    className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-white">
+                          {m.roomCode}
+                        </span>
+                        <span className="rounded border border-accent/30 bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                          {m.status}
+                        </span>
+                        {m.problemTitle && (
+                          <span className="text-slate-300">
+                            {m.problemTitle}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-slate-400">
+                        Players:{' '}
+                        {m.players.map((p) => p.username).join(', ') || 'None'}{' '}
+                        · {m.submissionCount} submissions
+                      </p>
+                    </div>
+                    {isActive && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void handleCancelMatch(m.id)}
+                      >
+                        <XCircle
+                          className="h-3.5 w-3.5 text-danger"
+                          aria-hidden="true"
+                        />
+                        Force cancel
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* AUDIT LOG */}
+        {tab === 'audit' && (
+          <div className="mt-6 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+            {logs.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-slate-400">
+                No admin actions recorded yet.
+              </p>
+            ) : (
+              logs.map((l) => (
+                <div
+                  key={l.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-semibold text-accent">
+                      {l.action}
+                    </span>{' '}
+                    <span className="text-slate-300">
+                      by <span className="font-mono">{l.adminUsername}</span> on{' '}
+                      {l.targetType}:{l.targetId}
+                    </span>
+                  </div>
+                  <span className="font-mono text-slate-500">
+                    {new Date(l.createdAt).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

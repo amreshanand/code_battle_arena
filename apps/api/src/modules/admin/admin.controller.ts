@@ -1,0 +1,238 @@
+import {
+  adminMatchesQuerySchema,
+  adminPaginationQuerySchema,
+  adminUsersQuerySchema,
+  type AdminCreateProblemInput,
+  type AdminCreateTestCaseInput,
+  type AdminUpdateProblemInput,
+  type AdminUpdateTestCaseInput,
+  type UserRole,
+} from '@code-battle-arena/shared';
+import type { Request, RequestHandler } from 'express';
+import { AppError } from '../../utils/errors.js';
+import {
+  createAdminProblem,
+  createAdminTestCase,
+  deleteAdminProblem,
+  deleteAdminTestCase,
+  forceCancelAdminMatch,
+  getAdminOverview,
+  getAdminProblemById,
+  listAdminAuditLogs,
+  listAdminMatches,
+  listAdminProblems,
+  listAdminUsers,
+  updateAdminProblem,
+  updateAdminTestCase,
+  updateAdminUserRole,
+  updateAdminUserSuspension,
+} from './admin.service.js';
+
+function getAdminId(req: Request): string {
+  if (!req.user) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  return req.user.id;
+}
+
+function getParam(req: Request, name: string): string {
+  const val = req.params[name];
+  if (typeof val !== 'string' || val.length === 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', `Missing parameter: ${name}`);
+  }
+  return val;
+}
+
+function parseQuery<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } } }, input: unknown): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'Invalid query parameters',
+      parsed.error.issues.map((i) => ({
+        path: i.path.join('.'),
+        message: i.message,
+      })),
+    );
+  }
+  return parsed.data;
+}
+
+export const getOverviewHandler: RequestHandler = async (_req, res, next) => {
+  try {
+    const overview = await getAdminOverview();
+    res.status(200).json({ ok: true, data: { overview } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listUsersHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const query = parseQuery(adminUsersQuerySchema, req.query);
+    const data = await listAdminUsers(query);
+    res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateUserRoleHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const targetId = getParam(req, 'id');
+    const { role } = req.body as { role: UserRole };
+    const user = await updateAdminUserRole(adminId, targetId, role);
+    res.status(200).json({ ok: true, data: { user } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateUserSuspensionHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const targetId = getParam(req, 'id');
+    const { isSuspended, reason } = req.body as {
+      isSuspended: boolean;
+      reason?: string;
+    };
+    const user = await updateAdminUserSuspension(
+      adminId,
+      targetId,
+      isSuspended,
+      reason,
+    );
+    res.status(200).json({ ok: true, data: { user } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listProblemsHandler: RequestHandler = async (_req, res, next) => {
+  try {
+    const problems = await listAdminProblems();
+    res.status(200).json({ ok: true, data: { problems } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const problem = await getAdminProblemById(getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { problem } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const problem = await createAdminProblem(
+      adminId,
+      req.body as AdminCreateProblemInput,
+    );
+    res.status(201).json({ ok: true, data: { problem } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const problem = await updateAdminProblem(
+      adminId,
+      getParam(req, 'id'),
+      req.body as AdminUpdateProblemInput,
+    );
+    res.status(200).json({ ok: true, data: { problem } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    await deleteAdminProblem(adminId, getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { deleted: true } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createTestCaseHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const testCase = await createAdminTestCase(
+      adminId,
+      getParam(req, 'id'),
+      req.body as AdminCreateTestCaseInput,
+    );
+    res.status(201).json({ ok: true, data: { testCase } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateTestCaseHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const testCase = await updateAdminTestCase(
+      adminId,
+      getParam(req, 'id'),
+      req.body as AdminUpdateTestCaseInput,
+    );
+    res.status(200).json({ ok: true, data: { testCase } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteTestCaseHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    await deleteAdminTestCase(adminId, getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { deleted: true } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listMatchesHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const query = parseQuery(adminMatchesQuerySchema, req.query);
+    const data = await listAdminMatches(query);
+    res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const cancelMatchHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const match = await forceCancelAdminMatch(adminId, getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { match } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listAuditLogsHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const query = parseQuery(adminPaginationQuerySchema, req.query);
+    const data = await listAdminAuditLogs(query.page, query.limit);
+    res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};

@@ -3,7 +3,11 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AuthProvider } from '../features/auth/AuthContext';
-import { ProtectedRoute, PublicOnlyRoute } from '../features/auth/RouteGuards';
+import {
+  AdminRoute,
+  ProtectedRoute,
+  PublicOnlyRoute,
+} from '../features/auth/RouteGuards';
 import { CreateRoomPage } from '../pages/CreateRoomPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { HistoryPage } from '../pages/HistoryPage';
@@ -23,6 +27,10 @@ const LazyMatchResultPage = lazy(() =>
   import('../pages/MatchResultPage').then((mod) => ({
     default: mod.MatchResultPage,
   })),
+);
+
+const LazyAdminPage = lazy(() =>
+  import('../pages/AdminPage').then((mod) => ({ default: mod.AdminPage })),
 );
 
 const queryClient = new QueryClient({
@@ -77,6 +85,23 @@ export function AppRoutes() {
               }
             >
               <LazyMatchResultPage />
+            </Suspense>
+          }
+        />
+      </Route>
+
+      <Route element={<AdminRoute />}>
+        <Route
+          path="/admin"
+          element={
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-400">
+                  Loading admin console...
+                </div>
+              }
+            >
+              <LazyAdminPage />
             </Suspense>
           }
         />

@@ -1,4 +1,4 @@
-import type { Difficulty, Language, MatchStatus, Verdict } from './enums.js';
+import type { Difficulty, Language, MatchStatus, UserRole, Verdict } from './enums.js';
 
 export interface PaginationMeta {
   page: number;
@@ -30,6 +30,8 @@ export interface AuthUserDTO {
   id: string;
   username: string;
   email: string;
+  role?: UserRole;
+  isSuspended?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -212,4 +214,103 @@ export interface MatchHistoryResponse {
     total: number;
     totalPages: number;
   };
+}
+
+export interface AdminOverviewDTO {
+  users: {
+    total: number;
+    admins: number;
+    suspended: number;
+  };
+  problems: {
+    total: number;
+    testCases: number;
+    hiddenTestCases: number;
+  };
+  matches: {
+    total: number;
+    waiting: number;
+    countdown: number;
+    live: number;
+    finished: number;
+    cancelled: number;
+    expired: number;
+  };
+  submissions: {
+    total: number;
+    accepted: number;
+  };
+}
+
+export interface AdminUserDTO {
+  id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  isSuspended: boolean;
+  createdAt: string;
+  matchCount: number;
+  submissionCount: number;
+}
+
+export interface AdminTestCaseDTO {
+  id: string;
+  problemId: string;
+  orderIndex: number;
+  input: string;
+  expectedOutput: string;
+  isHidden: boolean;
+  points: number;
+  createdAt: string;
+}
+
+export interface AdminProblemListItemDTO extends ProblemSummaryDTO {
+  publicTestCases: number;
+  hiddenTestCases: number;
+  matchCount: number;
+  updatedAt: string;
+}
+
+export interface AdminProblemDetailDTO extends ProblemSummaryDTO {
+  statement: string;
+  inputFormat: string;
+  outputFormat: string;
+  constraints: string;
+  starterCode: Record<Language, string>;
+  examples: ProblemExampleDTO[];
+  testCases: AdminTestCaseDTO[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminMatchItemDTO {
+  id: string;
+  roomCode: string;
+  status: MatchStatus;
+  endReason: string | null;
+  winnerId: string | null;
+  problemTitle: string | null;
+  players: Array<{ userId: string; username: string }>;
+  submissionCount: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface AdminAuditLogDTO {
+  id: string;
+  adminId: string;
+  adminUsername: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: unknown;
+  createdAt: string;
+}
+
+export interface AdminPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
