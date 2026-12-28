@@ -1,12 +1,17 @@
-import type {
-  ListMatchHistoryQuery,
-  MatchHistoryItemDTO,
-  MatchHistoryResponse,
-  PlayerMatchOutcome,
-  UserStatsDTO,
+import {
+  DEFAULT_USER_PREFERENCES,
+  type ListMatchHistoryQuery,
+  type MatchHistoryItemDTO,
+  type MatchHistoryResponse,
+  type PlayerMatchOutcome,
+  type PublicProfileDTO,
+  type UpdateUserPreferencesInput,
+  type UserPreferencesDTO,
+  type UserStatsDTO,
 } from '@code-battle-arena/shared';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { AppError } from '../../utils/errors.js';
 
 function computeOutcome(
   status: string,
@@ -190,6 +195,136 @@ export async function listUserMatches(
       limit: query.limit,
       total,
       totalPages: Math.max(1, Math.ceil(total / query.limit)),
+    },
+  };
+}
+
+function toUserPreferencesDTO(row: {
+  theme: 'DARK' | 'LIGHT' | 'SYSTEM';
+  editorTheme: 'VS_DARK' | 'HC_BLACK' | 'VS_LIGHT';
+  editorFontSize: number;
+  tabSize: number;
+  preferredLanguage: 'PYTHON3' | 'CPP17';
+  reducedMotion: boolean;
+  soundEnabled: boolean;
+  profilePublic: boolean;
+  updatedAt: Date;
+}): UserPreferencesDTO {
+  return {
+    theme: row.theme,
+    editorTheme: row.editorTheme,
+    editorFontSize: row.editorFontSize,
+    tabSize: row.tabSize === 2 ? 2 : 4,
+    preferredLanguage: row.preferredLanguage,
+    reducedMotion: row.reducedMotion,
+    soundEnabled: row.soundEnabled,
+    profilePublic: row.profilePublic,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function getUserPreferences(
+  userId: string,
+): Promise<UserPreferencesDTO> {
+  const row = await prisma.userPreference.findUnique({ where: { userId } });
+  if (!row) {
+    return {
+      ...DEFAULT_USER_PREFERENCES,
+      updatedAt: null,
+    };
+  }
+  return toUserPreferencesDTO(row);
+}
+
+export async function updateUserPreferences(
+  userId: string,
+  input: UpdateUserPreferencesInput,
+): Promise<UserPreferencesDTO> {
+  const runUpsert = () =>
+    prisma.userPreference.upsert({
+      where: { userId },
+      create: {
+        userId,
+        ...DEFAULT_USER_PREFERENCES,
+        ...input,
+      },
+      update: {
+        ...input,
+      },
+    });
+
+  // Under concurrent initial PATCH requests, PostgreSQL may throw P2002 on INSERT; retry once as UPDATE.
+  const row = await runUpsert().catch((err: unknown) => {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2002'
+    ) {
+      return prisma.userPreference.update({
+        where: { userId },
+        data: { ...input },
+      });
+    }
+    throw err;
+  });
+
+  return toUserPreferencesDTO(row);
+}
+
+export async function resetUserPreferences(
+  userId: string,
+): Promise<UserPreferencesDTO> {
+  const row = await prisma.userPreference.upsert({
+    where: { userId },
+    create: {
+      userId,
+      ...DEFAULT_USER_PREFERENCES,
+    },
+    update: {
+      ...DEFAULT_USER_PREFERENCES,
+    },
+  });
+  return toUserPreferencesDTO(row);
+}
+
+export async function getPublicProfileByUsername(
+  username: string,
+  viewerUserId: string,
+): Promise<PublicProfileDTO> {
+  const target = await prisma.user.findUnique({
+    where: { username },
+    select: {
+      id: true,
+      username: true,
+      isSuspended: true,
+      createdAt: true,
+      preference: {
+        select: {
+          profilePublic: true,
+        },
+      },
+    },
+  });
+
+  if (!target || target.isSuspended) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+
+  const isPublic = target.preference?.profilePublic ?? true;
+  if (!isPublic && target.id !== viewerUserId) {
+    throw new AppError(403, 'PROFILE_PRIVATE', 'This profile is private');
+  }
+
+  const stats = await getUserStats(target.id);
+  return {
+    username: target.username,
+    createdAt: target.createdAt.toISOString(),
+    stats: {
+      finishedMatches: stats.finishedMatches,
+      wins: stats.wins,
+      losses: stats.losses,
+      draws: stats.draws,
+      winRate: stats.winRate,
+      acceptedSubmissions: stats.acceptedSubmissions,
     },
   };
 }

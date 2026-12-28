@@ -22,6 +22,18 @@ enum UserRole {
   ADMIN
 }
 
+enum ThemeMode {
+  DARK
+  LIGHT
+  SYSTEM
+}
+
+enum EditorTheme {
+  VS_DARK
+  HC_BLACK
+  VS_LIGHT
+}
+
 enum Language {
   PYTHON3
   CPP17
@@ -79,6 +91,24 @@ model User {
   matchPlayers    MatchPlayer[]
   submissions     Submission[]
   adminAuditLogs  AdminAuditLog[]  @relation("AdminActor")
+  preference      UserPreference?
+}
+
+model UserPreference {
+  id                String      @id @default(cuid())
+  userId            String      @unique
+  theme             ThemeMode   @default(DARK)
+  editorTheme       EditorTheme @default(VS_DARK)
+  editorFontSize    Int         @default(14)
+  tabSize           Int         @default(4)
+  preferredLanguage Language    @default(PYTHON3)
+  reducedMotion     Boolean     @default(false)
+  soundEnabled      Boolean     @default(false)
+  profilePublic     Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model AdminAuditLog {

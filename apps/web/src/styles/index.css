@@ -9,6 +9,53 @@
     color: #f1f5f9;
   }
 
+  html.light {
+    color-scheme: light;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  html.light body {
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  html.light .bg-canvas {
+    background-color: #f8fafc;
+  }
+
+  html.light .bg-surface,
+  html.light .bg-slate-900\/50,
+  html.light .bg-slate-900\/70,
+  html.light .bg-slate-900\/40 {
+    background-color: #ffffff;
+  }
+
+  html.light .border-border-subtle,
+  html.light .border-slate-800 {
+    border-color: #cbd5e1;
+  }
+
+  html.light .text-white,
+  html.light .text-slate-100,
+  html.light .text-slate-200 {
+    color: #0f172a;
+  }
+
+  html.light .text-slate-300,
+  html.light .text-slate-400 {
+    color: #475569;
+  }
+
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
   code,
   pre,
   .font-mono {

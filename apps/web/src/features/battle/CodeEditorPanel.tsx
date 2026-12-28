@@ -1,7 +1,8 @@
-import type { Language } from '@code-battle-arena/shared';
+import type { EditorTheme, Language } from '@code-battle-arena/shared';
 import { Minus, Play, Plus, RotateCcw, Send } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { usePreferences } from '../preferences/usePreferences';
 
 const LazyMonacoEditor = lazy(() => import('@monaco-editor/react'));
 
@@ -10,20 +11,11 @@ const MONACO_LANGUAGE: Record<Language, string> = {
   CPP17: 'cpp',
 };
 
-const FONT_SIZE_KEY = 'cba:editor:fontSize';
-
-function readStoredFontSize(): number {
-  try {
-    const raw = window.localStorage.getItem(FONT_SIZE_KEY);
-    const parsed = raw ? Number(raw) : 14;
-    if (Number.isFinite(parsed) && parsed >= 12 && parsed <= 20) {
-      return parsed;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 14;
-}
+const MONACO_THEME: Record<EditorTheme, string> = {
+  VS_DARK: 'vs-dark',
+  HC_BLACK: 'hc-black',
+  VS_LIGHT: 'vs',
+};
 
 export function CodeEditorPanel({
   language,
@@ -50,18 +42,17 @@ export function CodeEditorPanel({
   isSubmitting: boolean;
   disabled: boolean;
 }) {
-  const [fontSize, setFontSize] = useState<number>(readStoredFontSize);
+  const { preferences, updatePreferences } = usePreferences();
+  const [fontSize, setFontSize] = useState<number>(preferences.editorFontSize);
+
+  useEffect(() => {
+    setFontSize(preferences.editorFontSize);
+  }, [preferences.editorFontSize]);
 
   const changeFontSize = (delta: number) => {
-    setFontSize((prev) => {
-      const next = Math.min(20, Math.max(12, prev + delta));
-      try {
-        window.localStorage.setItem(FONT_SIZE_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = Math.min(20, Math.max(12, fontSize + delta));
+    setFontSize(next);
+    void updatePreferences({ editorFontSize: next });
   };
 
   // Keyboard shortcuts: Cmd/Ctrl+Enter -> Run, Cmd/Ctrl+Shift+Enter -> Submit
@@ -182,7 +173,7 @@ export function CodeEditorPanel({
             height="100%"
             language={MONACO_LANGUAGE[language]}
             value={code}
-            theme="vs-dark"
+            theme={MONACO_THEME[preferences.editorTheme]}
             onChange={(value) => onCodeChange(value ?? '')}
             options={{
               minimap: { enabled: false },
@@ -194,11 +185,13 @@ export function CodeEditorPanel({
               lineNumbersMinChars: 3,
               padding: { top: 12, bottom: 12 },
               renderLineHighlight: 'line',
-              smoothScrolling: true,
-              cursorSmoothCaretAnimation: 'on',
+              smoothScrolling: !preferences.reducedMotion,
+              cursorSmoothCaretAnimation: preferences.reducedMotion
+                ? 'off'
+                : 'on',
               scrollBeyondLastLine: false,
               automaticLayout: true,
-              tabSize: language === 'PYTHON3' ? 4 : 2,
+              tabSize: preferences.tabSize,
               wordWrap: 'off',
               readOnly: disabled,
             }}

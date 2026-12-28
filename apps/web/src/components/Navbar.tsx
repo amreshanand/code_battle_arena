@@ -55,6 +55,11 @@ export function Navbar() {
                   Profile
                 </Button>
               </Link>
+              <Link to="/settings" className="hidden sm:inline-flex">
+                <Button variant="ghost" size="sm">
+                  Settings
+                </Button>
+              </Link>
               {user.role === 'ADMIN' && (
                 <Link to="/admin">
                   <Button

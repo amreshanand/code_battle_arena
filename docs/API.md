@@ -37,6 +37,13 @@ Cookie auth uses `HttpOnly` `cba_access` (short-lived JWT) and `cba_refresh` (op
 - `GET /api/matches/:id/submissions` — Caller's own submissions for the match (no raw code or hidden tests).
 - `GET /api/matches/:id/results` — Finished match results (members only; `403` outsider, `404` missing, `409` unfinished; no raw code or hidden tests).
 
+## Users, Preferences & Profiles (`/api/users`, requires `requireAuth`)
+- `GET /api/users/me/stats` — Caller's real match and submission statistics.
+- `GET /api/users/me/preferences` — Caller's saved preferences (returns defaults if no row exists).
+- `PATCH /api/users/me/preferences` — Owner-only partial Zod-validated update (concurrent-safe upsert).
+- `POST /api/users/me/preferences/reset` — Owner-only persisted reset to default preferences.
+- `GET /api/users/:username/profile` — Public profile stats (enforces `profilePublic`; returns `403 PROFILE_PRIVATE` when hidden from other users; never exposes email).
+
 ## Admin (`/api/admin`, requires `requireAuth` + `requireAdmin`)
 - `GET /api/admin/overview` — Platform counts (users, admins, suspended, problems, test cases, matches by status, submissions).
 - `GET /api/admin/users` — Search/filter/paginate users (`?page=&limit=&search=&role=&suspended=`).

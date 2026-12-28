@@ -21,6 +21,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/ui/Logo';
 import { useAuth } from '../features/auth/AuthContext';
+import { usePreferences } from '../features/preferences/usePreferences';
 import { CodeEditorPanel } from '../features/battle/CodeEditorPanel';
 import { OutputPanel, type OutputTab } from '../features/battle/OutputPanel';
 import { ProblemPanel } from '../features/battle/ProblemPanel';
@@ -52,6 +53,9 @@ export function BattlePage() {
   const { matchId } = useParams<{ matchId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { preferences, playSound } = usePreferences();
+  const playSoundRef = useRef(playSound);
+  playSoundRef.current = playSound;
 
   const [room, setRoom] = useState<RoomStateDTO | null>(null);
   const [problem, setProblem] = useState<PublicProblemDTO | null>(null);
@@ -60,7 +64,9 @@ export function BattlePage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
 
-  const [language, setLanguage] = useState<Language>('PYTHON3');
+  const [language, setLanguage] = useState<Language>(
+    preferences.preferredLanguage,
+  );
   const [outputTab, setOutputTab] = useState<OutputTab>('run');
   const [mobilePane, setMobilePane] = useState<MobilePane>('problem');
 
@@ -332,6 +338,14 @@ export function BattlePage() {
     }) => {
       if (payload.matchId !== matchId) return;
       setSubmissions((prev) => upsertSubmission(prev, payload.submission));
+      if (payload.submission.verdict === 'ACCEPTED') {
+        playSoundRef.current('success');
+      } else if (
+        payload.submission.verdict !== 'QUEUED' &&
+        payload.submission.verdict !== 'JUDGING'
+      ) {
+        playSoundRef.current('error');
+      }
     };
 
     socket.on('connect', handleConnect);

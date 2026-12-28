@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AuthProvider } from '../features/auth/AuthContext';
+import { PreferencesProvider } from '../features/preferences/PreferencesContext';
 import {
   AdminRoute,
   ProtectedRoute,
@@ -36,6 +37,12 @@ const LazyAdminPage = lazy(() =>
 const LazyProblemsPage = lazy(() =>
   import('../pages/ProblemsPage').then((mod) => ({
     default: mod.ProblemsPage,
+  })),
+);
+
+const LazySettingsPage = lazy(() =>
+  import('../pages/SettingsPage').then((mod) => ({
+    default: mod.SettingsPage,
   })),
 );
 
@@ -76,6 +83,20 @@ export function AppRoutes() {
         />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route
+          path="/settings"
+          element={
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-slate-400">
+                  Loading settings...
+                </div>
+              }
+            >
+              <LazySettingsPage />
+            </Suspense>
+          }
+        />
         <Route path="/rooms/create" element={<CreateRoomPage />} />
         <Route path="/rooms/join" element={<JoinRoomPage />} />
         <Route path="/join/:roomCode" element={<JoinRoomPage />} />
@@ -138,7 +159,9 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <AuthProvider>
-            <AppRoutes />
+            <PreferencesProvider>
+              <AppRoutes />
+            </PreferencesProvider>
           </AuthProvider>
         </BrowserRouter>
       </QueryClientProvider>

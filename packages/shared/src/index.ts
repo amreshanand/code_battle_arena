@@ -7,3 +7,4 @@ export * from './schemas/problem.schema.js';
 export * from './schemas/submission.schema.js';
 export * from './schemas/history.schema.js';
 export * from './schemas/admin.schema.js';
+export * from './schemas/preferences.schema.js';
