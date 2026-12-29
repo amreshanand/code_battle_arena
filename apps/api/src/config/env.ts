@@ -243,9 +243,11 @@ export const env = {
         ? 'test'
         : 'console'),
   effectiveAiProvider: (raw.AI_PROVIDER === 'auto'
-    ? raw.GEMINI_API_KEY && raw.GEMINI_API_KEY.trim().length > 0
-      ? 'gemini'
-      : 'mock'
+    ? raw.NODE_ENV === 'test'
+      ? 'mock'
+      : raw.GEMINI_API_KEY && raw.GEMINI_API_KEY.trim().length > 0
+        ? 'gemini'
+        : 'mock'
     : raw.AI_PROVIDER) as 'gemini' | 'mock',
   cookieSecure: raw.COOKIE_SECURE ?? raw.NODE_ENV === 'production',
   cookieDomain:

@@ -1,4 +1,5 @@
 import {
+  aiAdminCopilotSchema,
   aiCodeReviewSchema,
   aiGenerateProblemSchema,
   aiTutorSchema,
@@ -8,6 +9,7 @@ import { requireAdmin, requireAuth } from '../../middleware/auth.js';
 import { aiRateLimiter } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
 import {
+  aiAdminCopilotHandler,
   aiGenerateProblemHandler,
   aiReviewSubmissionHandler,
   aiTutorHandler,
@@ -37,4 +39,12 @@ aiRouter.post(
   aiRateLimiter,
   validateBody(aiGenerateProblemSchema),
   aiGenerateProblemHandler,
+);
+
+aiRouter.post(
+  '/admin/copilot',
+  requireAdmin,
+  aiRateLimiter,
+  validateBody(aiAdminCopilotSchema),
+  aiAdminCopilotHandler,
 );

@@ -14,6 +14,7 @@ import {
   Activity,
   Ban,
   BookOpen,
+  Bot,
   CheckCircle2,
   ClipboardList,
   Code2,
@@ -28,6 +29,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AdminAiCopilotTab } from '../components/admin/AdminAiCopilotTab';
 import { AdminAiGenerator } from '../components/admin/AdminAiGenerator';
 import {
   AdminRuntimeCard,
@@ -53,6 +55,7 @@ type AdminTab =
   | 'users'
   | 'matches'
   | 'submissions'
+  | 'copilot'
   | 'audit';
 
 export function AdminPage() {
@@ -558,6 +561,7 @@ export function AdminPage() {
     { id: 'users', label: 'Users', Icon: Users },
     { id: 'matches', label: 'Matches', Icon: Shield },
     { id: 'submissions', label: 'Submissions', Icon: Code2 },
+    { id: 'copilot', label: 'AI Copilot', Icon: Bot },
     { id: 'audit', label: 'Audit Log', Icon: ClipboardList },
   ];
 
@@ -1449,6 +1453,9 @@ export function AdminPage() {
             <AdminSubmissionsTab />
           </div>
         )}
+
+        {/* AI COPILOT */}
+        {tab === 'copilot' && <AdminAiCopilotTab />}
 
         {/* AUDIT LOG */}
         {tab === 'audit' && (

@@ -2,7 +2,10 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { prisma } from '../config/prisma.js';
-import { resetAiProvider } from '../services/ai/ai.service.js';
+import {
+  extractJsonObject,
+  resetAiProvider,
+} from '../services/ai/ai.service.js';
 
 const app = createApp();
 
@@ -151,5 +154,51 @@ describe('AI Agent Suite (Tutor, Code Reviewer, Admin Problem Generator)', () =>
     expect(draft.difficulty).toBe('MEDIUM');
     expect(draft.examples.length).toBeGreaterThanOrEqual(1);
     expect(draft.testCases.length).toBeGreaterThanOrEqual(2);
+
+    // AI Admin Copilot is strictly admin-only and proposes safe actions
+    await regular.agent
+      .post('/api/ai/admin/copilot')
+      .send({ message: 'Clean up expired tokens' })
+      .expect(403);
+
+    const copilotRes = await admin.agent
+      .post('/api/ai/admin/copilot')
+      .send({ message: 'Clean up expired tokens' })
+      .expect(200);
+    expect(copilotRes.body.data.reply).toContain('Platform Snapshot');
+    expect(copilotRes.body.data.proposedAction?.type).toBe('CLEANUP_TOKENS');
+    expect(copilotRes.body.data.proposedActions).toHaveLength(1);
+
+    // Multi-action audit + batch problem generation clamping
+    const auditFixRes = await admin.agent
+      .post('/api/ai/admin/copilot')
+      .send({ message: 'Audit and fix platform health' })
+      .expect(200);
+    expect(auditFixRes.body.data.proposedActions.length).toBeGreaterThanOrEqual(2);
+
+    const batchGenRes = await admin.agent
+      .post('/api/ai/admin/copilot')
+      .send({ message: 'Generate 15 easy problems' })
+      .expect(200);
+    expect(batchGenRes.body.data.proposedAction?.type).toBe('GENERATE_PROBLEM');
+    expect(batchGenRes.body.data.proposedAction?.difficulty).toBe('EASY');
+    expect(batchGenRes.body.data.proposedAction?.count).toBe(10);
+  });
+
+  it('repairs invalid backslash escapes in AI JSON output and fails cleanly with 502', () => {
+    const withLatexEscapes =
+      '```json\n{\n  "title": "Range Sum",\n  "constraints": "1 \\le n \\le 10^5",\n  "note": "Already escaped \\\\n and newline\\nhere"\n}\n```';
+    const parsed = extractJsonObject(withLatexEscapes) as {
+      title: string;
+      constraints: string;
+      note: string;
+    };
+    expect(parsed.title).toBe('Range Sum');
+    expect(parsed.constraints).toBe('1 \\le n \\le 10^5');
+    expect(parsed.note).toBe('Already escaped \\n and newline\nhere');
+
+    expect(() => extractJsonObject('not valid json {broken')).toThrowError(
+      'AI returned a malformed response. Please try again.',
+    );
   });
 });

@@ -1,4 +1,6 @@
 import type {
+  AiAdminCopilotInput,
+  AiAdminCopilotResponse,
   AiCodeReviewInput,
   AiCodeReviewResponse,
   AiGeneratedProblemDraft,
@@ -29,4 +31,10 @@ export const aiApi = {
         body: input,
       },
     ),
+
+  runAdminCopilot: (input: AiAdminCopilotInput) =>
+    apiRequest<AiAdminCopilotResponse>('/ai/admin/copilot', {
+      method: 'POST',
+      body: input,
+    }),
 };
