@@ -1,11 +1,13 @@
 import type {
   MatchResultPlayerDTO,
   MatchResultsDTO,
+  SubmissionCodeDTO,
 } from '@code-battle-arena/shared';
 import {
   AlertCircle,
   ArrowLeft,
   Clock,
+  Code2,
   Minus,
   Plus,
   ShieldAlert,
@@ -16,6 +18,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/ui/Logo';
 import { useAuth } from '../features/auth/AuthContext';
+import { SubmissionCodeModal } from '../features/battle/SubmissionCodeModal';
 import {
   DifficultyBadge,
   VerdictBadge,
@@ -181,6 +184,32 @@ export function MatchResultPage() {
   const [result, setResult] = useState<MatchResultsDTO | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Owner-only submission code viewer state
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerCode, setViewerCode] = useState<SubmissionCodeDTO | null>(null);
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerError, setViewerError] = useState<string | null>(null);
+
+  const handleViewMyCode = async (submissionId: string) => {
+    if (!matchId) return;
+    setViewerOpen(true);
+    setViewerCode(null);
+    setViewerError(null);
+    setViewerLoading(true);
+    try {
+      const res = await battleApi.getMySubmissionCode(matchId, submissionId);
+      setViewerCode(res.submission);
+    } catch (err) {
+      setViewerError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to load submitted source code.',
+      );
+    } finally {
+      setViewerLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!matchId) {
@@ -408,6 +437,16 @@ export function MatchResultPage() {
                       <span>{sub.memoryUsed} KB</span>
                     )}
                     <span>{formatTimestamp(sub.receivedAt)}</span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`View code for submission ${sub.sequenceNumber}`}
+                      onClick={() => void handleViewMyCode(sub.id)}
+                    >
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      View My Code
+                    </Button>
                   </div>
                 </div>
               ))}
@@ -415,6 +454,14 @@ export function MatchResultPage() {
           )}
         </section>
       </main>
+
+      <SubmissionCodeModal
+        open={viewerOpen}
+        submission={viewerCode}
+        isLoading={viewerLoading}
+        error={viewerError}
+        onClose={() => setViewerOpen(false)}
+      />
     </div>
   );
 }

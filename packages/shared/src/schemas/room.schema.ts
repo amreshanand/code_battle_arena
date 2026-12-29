@@ -27,6 +27,11 @@ export const matchIdParamSchema = z.object({
   id: z.string().trim().min(1, 'Room ID is required').max(64),
 });
 
+export const matchSubmissionIdParamSchema = z.object({
+  id: z.string().trim().min(1, 'Room ID is required').max(64),
+  submissionId: z.string().trim().min(1, 'Submission ID is required').max(64),
+});
+
 export const roomCodeParamSchema = z.object({
   roomCode: roomCodeSchema,
 });

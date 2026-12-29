@@ -2,6 +2,7 @@ import {
   joinByCodeSchema,
   joinByIdSchema,
   matchIdParamSchema,
+  matchSubmissionIdParamSchema,
   readyToggleSchema,
   roomCodeParamSchema,
   runCodeSchema,
@@ -18,6 +19,7 @@ import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
   createRoomHandler,
   getMatchResultsHandler,
+  getMySubmissionCodeHandler,
   getRoomHandler,
   joinRoomByCodeHandler,
   joinRoomByIdHandler,
@@ -90,6 +92,13 @@ matchesRouter.get(
   '/:id/submissions',
   validateParams(matchIdParamSchema),
   listSubmissionsHandler,
+);
+
+matchesRouter.get(
+  '/:id/submissions/:submissionId/code',
+  roomRateLimiter,
+  validateParams(matchSubmissionIdParamSchema),
+  getMySubmissionCodeHandler,
 );
 
 matchesRouter.post(

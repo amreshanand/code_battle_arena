@@ -166,6 +166,20 @@ export interface MatchResultsResponse {
   result: MatchResultsDTO;
 }
 
+export interface SubmissionCodeDTO {
+  submissionId: string;
+  language: Language;
+  sourceCode: string;
+  verdict: Verdict;
+  executionTimeMs: number | null;
+  memoryKb: number | null;
+  createdAt: string;
+}
+
+export interface SubmissionCodeResponse {
+  submission: SubmissionCodeDTO;
+}
+
 export interface UserStatsDTO {
   totalMatches: number;
   finishedMatches: number;

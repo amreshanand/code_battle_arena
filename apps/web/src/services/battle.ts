@@ -8,6 +8,7 @@ import type {
   RunCodeInput,
   RunCodeResponse,
   RunCustomInput,
+  SubmissionCodeResponse,
   SubmitCodeInput,
   SubmitCodeResponse,
 } from '@code-battle-arena/shared';
@@ -69,6 +70,12 @@ export const battleApi = {
   getMatchResults: (matchId: string) =>
     apiRequest<MatchResultsResponse>(
       `/matches/${encodeURIComponent(matchId)}/results`,
+      { method: 'GET' },
+    ),
+
+  getMySubmissionCode: (matchId: string, submissionId: string) =>
+    apiRequest<SubmissionCodeResponse>(
+      `/matches/${encodeURIComponent(matchId)}/submissions/${encodeURIComponent(submissionId)}/code`,
       { method: 'GET' },
     ),
 };

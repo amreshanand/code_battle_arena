@@ -8,6 +8,7 @@ import type {
   RoomPlayerDTO,
   RoomPreviewDTO,
   RoomStateDTO,
+  SubmissionCodeDTO,
   SubmissionSummaryDTO,
 } from '@code-battle-arena/shared';
 import crypto from 'node:crypto';
@@ -794,6 +795,78 @@ export async function expireStaleWaitingRooms(): Promise<
   }
 
   return expiredIds;
+}
+
+export async function getMySubmissionCode(
+  matchId: string,
+  submissionId: string,
+  viewerUserId: string,
+): Promise<SubmissionCodeDTO> {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      status: true,
+      players: { select: { userId: true } },
+    },
+  });
+
+  if (!match) {
+    throw new AppError(404, 'ROOM_NOT_FOUND', 'Match not found');
+  }
+
+  const isMember = match.players.some((p) => p.userId === viewerUserId);
+  if (!isMember) {
+    throw new AppError(
+      403,
+      'NOT_ROOM_MEMBER',
+      'You do not have access to this match',
+    );
+  }
+
+  if (match.status !== 'FINISHED') {
+    throw new AppError(
+      409,
+      'MATCH_NOT_FINISHED',
+      'Submitted code viewer is only available after the match has finished',
+    );
+  }
+
+  const submission = await prisma.submission.findFirst({
+    where: { id: submissionId, matchId },
+    select: {
+      id: true,
+      userId: true,
+      language: true,
+      code: true,
+      verdict: true,
+      executionTime: true,
+      memoryUsed: true,
+      receivedAt: true,
+    },
+  });
+
+  if (!submission) {
+    throw new AppError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
+  }
+
+  if (submission.userId !== viewerUserId) {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'You can only view your own submitted code',
+    );
+  }
+
+  return {
+    submissionId: submission.id,
+    language: submission.language,
+    sourceCode: submission.code,
+    verdict: submission.verdict,
+    executionTimeMs: submission.executionTime,
+    memoryKb: submission.memoryUsed,
+    createdAt: submission.receivedAt.toISOString(),
+  };
 }
 
 export async function getMatchResults(

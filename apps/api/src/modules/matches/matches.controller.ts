@@ -13,6 +13,7 @@ import {
   type RunCodeInput,
   type RunCodeResponse,
   type RunCustomInput,
+  type SubmissionCodeResponse,
   type SubmitCodeInput,
   type SubmitCodeResponse,
 } from '@code-battle-arena/shared';
@@ -30,6 +31,7 @@ import { listUserMatches } from '../users/users.service.js';
 import {
   createRoom,
   getMatchResults,
+  getMySubmissionCode,
   getRoomById,
   getRoomPreviewByCode,
   joinRoomByCode,
@@ -274,6 +276,26 @@ export const listSubmissionsHandler: RequestHandler = async (
     const body: ApiResponse<MatchSubmissionsResponse> = {
       ok: true,
       data: { submissions },
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getMySubmissionCodeHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const userId = getAuthUserId(req);
+    const matchId = getParam(req, 'id');
+    const submissionId = getParam(req, 'submissionId');
+    const submission = await getMySubmissionCode(matchId, submissionId, userId);
+    const body: ApiResponse<SubmissionCodeResponse> = {
+      ok: true,
+      data: { submission },
     };
     res.status(200).json(body);
   } catch (err) {
