@@ -11,6 +11,7 @@ import {
   securityHeaders,
 } from './middleware/security.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
+import { aiRouter } from './modules/ai/ai.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { matchesRouter } from './modules/matches/matches.routes.js';
@@ -47,6 +48,7 @@ export function createApp() {
   app.use('/api/problems', problemsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/ai', aiRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AiTutorWidget } from '../components/ai/AiTutorWidget';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { PreferencesProvider } from '../features/preferences/PreferencesContext';
@@ -167,6 +168,7 @@ export function App() {
           <AuthProvider>
             <PreferencesProvider>
               <AppRoutes />
+              <AiTutorWidget />
             </PreferencesProvider>
           </AuthProvider>
         </BrowserRouter>

@@ -1,11 +1,14 @@
 import type {
+  AiCodeReviewResponse,
   EditorTheme,
   Language,
   SubmissionCodeDTO,
 } from '@code-battle-arena/shared';
-import { Check, Clock, Copy, Cpu, X } from 'lucide-react';
+import { Check, Clock, Copy, Cpu, Sparkles, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { aiApi } from '../../services/ai';
+import { ApiClientError } from '../../services/api';
 import { usePreferences } from '../preferences/usePreferences';
 import { VerdictBadge } from './VerdictBadge';
 
@@ -41,12 +44,17 @@ export function SubmissionCodeModal({
 }) {
   const { preferences } = usePreferences();
   const [copied, setCopied] = useState(false);
+  const [review, setReview] = useState<AiCodeReviewResponse | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) {
       setCopied(false);
+      setReview(null);
+      setReviewError(null);
       return;
     }
 
@@ -85,6 +93,26 @@ export function SubmissionCodeModal({
     }
   };
 
+  const handleReviewWithAi = async () => {
+    if (!submission?.submissionId || reviewLoading) return;
+    setReviewLoading(true);
+    setReviewError(null);
+    try {
+      const res = await aiApi.reviewSubmission({
+        submissionId: submission.submissionId,
+      });
+      setReview(res.review);
+    } catch (err) {
+      setReviewError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to review submission right now.',
+      );
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -116,13 +144,27 @@ export function SubmissionCodeModal({
           </div>
           <div className="flex items-center gap-2">
             {submission && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => void handleCopy()}
-                aria-label="Copy source code"
-              >
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  isLoading={reviewLoading}
+                  onClick={() => void handleReviewWithAi()}
+                >
+                  <Sparkles
+                    className="h-3.5 w-3.5 text-accent"
+                    aria-hidden="true"
+                  />
+                  Review with AI
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleCopy()}
+                  aria-label="Copy source code"
+                >
                 {copied ? (
                   <>
                     <Check
@@ -138,6 +180,7 @@ export function SubmissionCodeModal({
                   </>
                 )}
               </Button>
+              </>
             )}
             <button
               ref={closeRef}
@@ -173,6 +216,54 @@ export function SubmissionCodeModal({
                 minute: '2-digit',
               })}
             </span>
+          </div>
+        )}
+
+        {/* AI Review panel */}
+        {(review || reviewError) && (
+          <div className="max-h-48 shrink-0 overflow-y-auto border-b border-border-subtle bg-slate-950/90 px-4 py-3 text-xs sm:px-5">
+            {reviewError ? (
+              <p role="alert" className="text-red-300">
+                {reviewError}
+              </p>
+            ) : review ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-white">
+                    AI Code Review ({review.provider})
+                  </p>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    Time: {review.timeComplexity} · Space:{' '}
+                    {review.spaceComplexity}
+                  </span>
+                </div>
+                <p className="text-slate-300">{review.summary}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {review.strengths.length > 0 && (
+                    <div>
+                      <p className="font-medium text-emerald-400">Strengths</p>
+                      <ul className="mt-0.5 list-inside list-disc text-slate-300">
+                        {review.strengths.map((s, i) => (
+                          <li key={i}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {review.improvements.length > 0 && (
+                    <div>
+                      <p className="font-medium text-amber-300">
+                        Improvements
+                      </p>
+                      <ul className="mt-0.5 list-inside list-disc text-slate-300">
+                        {review.improvements.map((s, i) => (
+                          <li key={i}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
 

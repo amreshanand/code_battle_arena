@@ -28,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AdminAiGenerator } from '../components/admin/AdminAiGenerator';
 import {
   AdminRuntimeCard,
   AdminSubmissionsTab,
@@ -680,6 +681,9 @@ export function AdminPage() {
         {/* PROBLEMS & TEST CASES */}
         {tab === 'problems' && (
           <div className="mt-6 space-y-6">
+            <AdminAiGenerator
+              onProblemCreated={() => void loadTab('problems')}
+            />
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-white">
                 Problem Bank ({problems.length})

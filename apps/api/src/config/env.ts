@@ -88,6 +88,11 @@ export const envSchema = z
       .min(1000)
       .default(60_000),
     RATE_LIMIT_JUDGE_MAX: z.coerce.number().int().min(1).default(30),
+    RATE_LIMIT_AI_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
+    RATE_LIMIT_AI_MAX: z.coerce.number().int().min(1).default(15),
+    AI_PROVIDER: z.enum(['auto', 'gemini', 'mock']).default('auto'),
+    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
     RATE_LIMIT_SOCKET_WINDOW_MS: z.coerce
       .number()
       .int()
@@ -237,6 +242,11 @@ export const env = {
       : raw.NODE_ENV === 'test'
         ? 'test'
         : 'console'),
+  effectiveAiProvider: (raw.AI_PROVIDER === 'auto'
+    ? raw.GEMINI_API_KEY && raw.GEMINI_API_KEY.trim().length > 0
+      ? 'gemini'
+      : 'mock'
+    : raw.AI_PROVIDER) as 'gemini' | 'mock',
   cookieSecure: raw.COOKIE_SECURE ?? raw.NODE_ENV === 'production',
   cookieDomain:
     raw.COOKIE_DOMAIN && raw.COOKIE_DOMAIN.trim().length > 0
