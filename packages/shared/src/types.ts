@@ -148,6 +148,21 @@ export interface MatchResultPlayerDTO {
   bestAcceptedSubmission: SubmissionSummaryDTO | null;
 }
 
+export interface MatchTimelineEntryDTO {
+  id: string;
+  userId: string;
+  username: string;
+  language: Language;
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  sequenceNumber: number;
+  executionTimeMs: number | null;
+  memoryKb: number | null;
+  receivedAt: string;
+  isMine: boolean;
+}
+
 export interface MatchResultsDTO {
   id: string;
   roomCode: string;
@@ -160,6 +175,7 @@ export interface MatchResultsDTO {
   problem: ProblemSummaryDTO | null;
   players: MatchResultPlayerDTO[];
   mySubmissions: SubmissionSummaryDTO[];
+  timeline?: MatchTimelineEntryDTO[];
 }
 
 export interface MatchResultsResponse {

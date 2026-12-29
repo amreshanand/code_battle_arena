@@ -4,6 +4,7 @@ import type {
   MatchResultPlayerDTO,
   MatchResultsDTO,
   MatchStatus,
+  MatchTimelineEntryDTO,
   PlayerMatchOutcome,
   RoomPlayerDTO,
   RoomPreviewDTO,
@@ -971,6 +972,26 @@ export async function getMatchResults(
     };
   });
 
+  const usernameById = new Map(
+    match.players.map((p) => [p.userId, p.user.username]),
+  );
+
+  // Chronological timeline without source code or hidden test data.
+  const timeline: MatchTimelineEntryDTO[] = match.submissions.map((s) => ({
+    id: s.id,
+    userId: s.userId,
+    username: usernameById.get(s.userId) ?? 'Player',
+    language: s.language,
+    verdict: s.verdict,
+    passed: s.passed,
+    total: s.total,
+    sequenceNumber: s.sequenceNumber,
+    executionTimeMs: s.executionTime,
+    memoryKb: s.memoryUsed,
+    receivedAt: s.receivedAt.toISOString(),
+    isMine: s.userId === viewerUserId,
+  }));
+
   const mySubmissions = match.submissions
     .filter((s) => s.userId === viewerUserId)
     .reverse()
@@ -993,5 +1014,6 @@ export async function getMatchResults(
     problem: match.problem,
     players,
     mySubmissions,
+    timeline,
   };
 }

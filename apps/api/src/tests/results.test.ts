@@ -194,6 +194,19 @@ describe('Phase 3 M5 — Match Results API', () => {
     expect(b.mySubmissions).toHaveLength(1);
     expect(b.mySubmissions[0].userId).toBe(bob.user.id);
 
+    // Chronological submission timeline exposes metadata only (no source code)
+    expect(a.timeline).toHaveLength(2);
+    expect(a.timeline[0].sequenceNumber).toBeLessThan(a.timeline[1].sequenceNumber);
+    expect(a.timeline[0].username).toBe(bob.user.username);
+    expect(a.timeline[0].isMine).toBe(false);
+    expect(a.timeline[1].username).toBe(alice.user.username);
+    expect(a.timeline[1].isMine).toBe(true);
+    expect(a.timeline[0]).not.toHaveProperty('code');
+    expect(a.timeline[0]).not.toHaveProperty('sourceCode');
+    expect(b.timeline).toHaveLength(2);
+    expect(b.timeline[0].isMine).toBe(true);
+    expect(b.timeline[1].isMine).toBe(false);
+
     // Consistency across repeated reads and both viewers
     expect(b.winnerId).toBe(a.winnerId);
     expect(b.endReason).toBe(a.endReason);
