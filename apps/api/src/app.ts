@@ -4,6 +4,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { requestIdMiddleware } from './middleware/requestId.js';
 import {
   corsMiddleware,
   csrfOriginProtection,
@@ -21,6 +22,7 @@ export function createApp() {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(requestIdMiddleware);
 
   if (!env.isTest) {
     app.use(

@@ -416,7 +416,7 @@ export function DashboardPage() {
                     MB
                   </p>
                   <Link
-                    to="/problems"
+                    to={`/problems?slug=${encodeURIComponent(dailyProblem.slug)}`}
                     className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
                   >
                     Inspect problem
@@ -437,7 +437,7 @@ export function DashboardPage() {
                   {recommendedProblems.map((p) => (
                     <Link
                       key={p.id}
-                      to="/problems"
+                      to={`/problems?slug=${encodeURIComponent(p.slug)}`}
                       className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-canvas px-3 py-2 text-xs transition hover:border-slate-600"
                     >
                       <span className="truncate text-slate-200">{p.title}</span>

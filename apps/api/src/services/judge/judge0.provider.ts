@@ -124,7 +124,9 @@ export class Judge0Provider implements JudgeProvider {
         language_id: langId,
         source_code: encodeBase64(request.code),
         stdin: encodeBase64(tc.input),
-        expected_output: encodeBase64(tc.expectedOutput),
+        ...(tc.expectedOutput !== ''
+          ? { expected_output: encodeBase64(tc.expectedOutput) }
+          : {}),
         cpu_time_limit: cpuLimitSec,
         wall_time_limit: wallLimitSec,
         memory_limit: memoryLimitKb,

@@ -64,8 +64,23 @@ test.describe('Phase 5 Admin Panel E2E', () => {
 
       // Reload admin session so role updates in AuthContext
       await pageAdmin.reload();
-      await expect(pageAdmin.getByRole('link', { name: /^admin$/i })).toBeVisible();
-      await pageAdmin.getByRole('link', { name: /^admin$/i }).click();
+      if (isMobile) {
+        await pageAdmin
+          .getByRole('button', { name: 'Open navigation menu' })
+          .click();
+        const drawer = pageAdmin.getByRole('dialog', {
+          name: 'Navigation menu',
+        });
+        await expect(
+          drawer.getByRole('link', { name: /^admin$/i }),
+        ).toBeVisible();
+        await drawer.getByRole('link', { name: /^admin$/i }).click();
+      } else {
+        await expect(
+          pageAdmin.getByRole('link', { name: /^admin$/i }),
+        ).toBeVisible();
+        await pageAdmin.getByRole('link', { name: /^admin$/i }).click();
+      }
       await expect(pageAdmin).toHaveURL(/\/admin$/);
 
       // 3. Overview renders with real DB counts + zero horizontal overflow

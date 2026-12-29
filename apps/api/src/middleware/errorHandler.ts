@@ -80,8 +80,11 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     return;
   }
 
+  const requestId = typeof req.id === 'string' ? req.id : undefined;
+
   logger.error(
     {
+      requestId,
       err: {
         name: err instanceof Error ? err.name : 'UnknownError',
         message: err instanceof Error ? err.message : String(err),
@@ -98,6 +101,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     error: {
       code: 'INTERNAL_SERVER_ERROR',
       message: 'An unexpected error occurred',
+      ...(requestId ? { requestId } : {}),
     },
   });
 };

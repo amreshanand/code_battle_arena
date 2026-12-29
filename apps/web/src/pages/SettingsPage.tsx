@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useAuth } from '../features/auth/AuthContext';
 import { usePreferences } from '../features/preferences/usePreferences';
 
@@ -462,45 +463,16 @@ export function SettingsPage() {
         )}
       </main>
 
-      {confirmResetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reset-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <div className="w-full max-w-sm rounded-lg border border-slate-700 bg-surface p-5 shadow-xl">
-            <h2
-              id="reset-dialog-title"
-              className="text-base font-semibold text-white"
-            >
-              Reset all preferences?
-            </h2>
-            <p className="mt-2 text-sm text-slate-400">
-              This will persist default values for theme, editor settings,
-              default language, motion, sound, and privacy.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setConfirmResetOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => void handleResetConfirm()}
-              >
-                Confirm reset
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset all preferences?"
+        description="This will persist default values for theme, editor settings, default language, motion, sound, and privacy."
+        confirmLabel="Confirm reset"
+        cancelLabel="Cancel"
+        isLoading={isSaving}
+        onConfirm={() => void handleResetConfirm()}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 }

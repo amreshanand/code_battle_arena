@@ -5,6 +5,7 @@ import type {
   AdminOverviewDTO,
   AdminProblemDetailDTO,
   AdminProblemListItemDTO,
+  AdminTestCaseDTO,
   AdminUserDTO,
   Difficulty,
 } from '@code-battle-arena/shared';
@@ -13,6 +14,7 @@ import {
   Ban,
   BookOpen,
   ClipboardList,
+  Pencil,
   Plus,
   Shield,
   Trash2,
@@ -22,6 +24,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useAuth } from '../features/auth/AuthContext';
 import { DifficultyBadge, VerdictBadge } from '../features/battle/VerdictBadge';
 import { adminApi } from '../services/admin';
@@ -64,6 +67,22 @@ export function AdminPage() {
   const [tcInput, setTcInput] = useState('');
   const [tcExpected, setTcExpected] = useState('');
   const [tcHidden, setTcHidden] = useState(true);
+
+  // Inline test case edit state
+  const [editingTcId, setEditingTcId] = useState<string | null>(null);
+  const [editTcInput, setEditTcInput] = useState('');
+  const [editTcExpected, setEditTcExpected] = useState('');
+  const [editTcHidden, setEditTcHidden] = useState(true);
+  const [savingTc, setSavingTc] = useState(false);
+
+  // Accessible confirmation dialog state (replaces window.confirm)
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const flashError = (err: unknown) => {
     setNotice(null);
@@ -182,16 +201,19 @@ export function AdminPage() {
     }
   };
 
-  const handleDeleteProblem = async (id: string) => {
-    if (!window.confirm('Delete this problem and all its test cases?')) return;
-    try {
-      await adminApi.deleteProblem(id);
-      if (selectedProblem?.id === id) setSelectedProblem(null);
-      setNotice('Problem deleted.');
-      await loadTab('problems');
-    } catch (err) {
-      flashError(err);
-    }
+  const handleDeleteProblem = (id: string) => {
+    setConfirmState({
+      title: 'Delete problem?',
+      description:
+        'Delete this problem and all of its test cases? Problems already used in matches cannot be deleted.',
+      confirmLabel: 'Delete problem',
+      action: async () => {
+        await adminApi.deleteProblem(id);
+        if (selectedProblem?.id === id) setSelectedProblem(null);
+        setNotice('Problem deleted.');
+        await loadTab('problems');
+      },
+    });
   };
 
   const handleAddTestCase = async (e: React.FormEvent) => {
@@ -219,17 +241,50 @@ export function AdminPage() {
     }
   };
 
-  const handleDeleteTestCase = async (tcId: string) => {
+  const startEditTestCase = (tc: AdminTestCaseDTO) => {
+    setEditingTcId(tc.id);
+    setEditTcInput(tc.input);
+    setEditTcExpected(tc.expectedOutput);
+    setEditTcHidden(tc.isHidden);
+  };
+
+  const handleSaveTestCase = async (e: React.FormEvent, tcId: string) => {
+    e.preventDefault();
     if (!selectedProblem) return;
-    if (!window.confirm('Delete this test case?')) return;
+    setSavingTc(true);
+    setError(null);
     try {
-      await adminApi.deleteTestCase(tcId);
-      setNotice('Test case deleted.');
+      await adminApi.updateTestCase(tcId, {
+        input: editTcInput,
+        expectedOutput: editTcExpected,
+        isHidden: editTcHidden,
+      });
+      setEditingTcId(null);
+      setNotice('Test case updated.');
       await handleSelectProblem(selectedProblem.id);
       await loadTab('problems');
     } catch (err) {
       flashError(err);
+    } finally {
+      setSavingTc(false);
     }
+  };
+
+  const handleDeleteTestCase = (tcId: string) => {
+    if (!selectedProblem) return;
+    const problemId = selectedProblem.id;
+    setConfirmState({
+      title: 'Delete test case?',
+      description: 'This test case will be permanently removed from the problem.',
+      confirmLabel: 'Delete test case',
+      action: async () => {
+        await adminApi.deleteTestCase(tcId);
+        if (editingTcId === tcId) setEditingTcId(null);
+        setNotice('Test case deleted.');
+        await handleSelectProblem(problemId);
+        await loadTab('problems');
+      },
+    });
   };
 
   const handleToggleRole = async (target: AdminUserDTO) => {
@@ -257,18 +312,35 @@ export function AdminPage() {
     }
   };
 
-  const handleCancelMatch = async (matchId: string) => {
-    if (!window.confirm('Force-cancel this active match?')) return;
+  const handleCancelMatch = (matchId: string) => {
+    setConfirmState({
+      title: 'Force-cancel match?',
+      description:
+        'This will immediately cancel the active match and notify connected players.',
+      confirmLabel: 'Force cancel',
+      action: async () => {
+        await adminApi.cancelMatch(matchId);
+        setNotice('Match force-cancelled.');
+        await loadTab('matches');
+        if (selectedMatch?.id === matchId) {
+          const { match } = await adminApi.getMatch(matchId);
+          setSelectedMatch(match);
+        }
+      },
+    });
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
     try {
-      await adminApi.cancelMatch(matchId);
-      setNotice('Match force-cancelled.');
-      await loadTab('matches');
-      if (selectedMatch?.id === matchId) {
-        const { match } = await adminApi.getMatch(matchId);
-        setSelectedMatch(match);
-      }
+      await confirmState.action();
+      setConfirmState(null);
     } catch (err) {
+      setConfirmState(null);
       flashError(err);
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -600,40 +672,113 @@ export function AdminPage() {
                       </div>
                     </form>
 
-                    <div className="max-h-72 divide-y divide-border-subtle overflow-y-auto rounded border border-border-subtle">
+                    <div className="max-h-96 divide-y divide-border-subtle overflow-y-auto rounded border border-border-subtle">
                       {selectedProblem.testCases.map((tc) => (
-                        <div
-                          key={tc.id}
-                          className="flex items-start justify-between gap-2 p-2.5"
-                        >
-                          <div className="min-w-0">
-                            <span
-                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                                tc.isHidden
-                                  ? 'border-warning/40 bg-warning/10 text-amber-300'
-                                  : 'border-success/40 bg-success/10 text-emerald-300'
-                              }`}
+                        <div key={tc.id} className="p-2.5">
+                          {editingTcId === tc.id ? (
+                            <form
+                              onSubmit={(e) => void handleSaveTestCase(e, tc.id)}
+                              className="space-y-2"
                             >
-                              #{tc.orderIndex}{' '}
-                              {tc.isHidden ? 'HIDDEN' : 'PUBLIC'}
-                            </span>
-                            <pre className="mt-1 truncate font-mono text-[11px] text-slate-300">
-                              in: {tc.input.replaceAll('\n', '\\n')} → out:{' '}
-                              {tc.expectedOutput.replaceAll('\n', '\\n')}
-                            </pre>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Delete test case ${tc.orderIndex}`}
-                            onClick={() => void handleDeleteTestCase(tc.id)}
-                          >
-                            <Trash2
-                              className="h-3.5 w-3.5 text-danger"
-                              aria-hidden="true"
-                            />
-                          </Button>
+                              <div className="grid gap-2 sm:grid-cols-2">
+                                <textarea
+                                  required
+                                  rows={2}
+                                  aria-label={`Edit input for test case ${tc.orderIndex}`}
+                                  value={editTcInput}
+                                  onChange={(e) =>
+                                    setEditTcInput(e.target.value)
+                                  }
+                                  className="rounded border border-border-strong bg-canvas p-2 font-mono text-[11px] text-white"
+                                />
+                                <textarea
+                                  required
+                                  rows={2}
+                                  aria-label={`Edit expected output for test case ${tc.orderIndex}`}
+                                  value={editTcExpected}
+                                  onChange={(e) =>
+                                    setEditTcExpected(e.target.value)
+                                  }
+                                  className="rounded border border-border-strong bg-canvas p-2 font-mono text-[11px] text-white"
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                                  <input
+                                    type="checkbox"
+                                    checked={editTcHidden}
+                                    onChange={(e) =>
+                                      setEditTcHidden(e.target.checked)
+                                    }
+                                  />
+                                  Hidden test case
+                                </label>
+                                <div className="flex gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={savingTc}
+                                    onClick={() => setEditingTcId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    isLoading={savingTc}
+                                  >
+                                    Save test case
+                                  </Button>
+                                </div>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <span
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                                    tc.isHidden
+                                      ? 'border-warning/40 bg-warning/10 text-amber-300'
+                                      : 'border-success/40 bg-success/10 text-emerald-300'
+                                  }`}
+                                >
+                                  #{tc.orderIndex}{' '}
+                                  {tc.isHidden ? 'HIDDEN' : 'PUBLIC'}
+                                </span>
+                                <pre className="mt-1 truncate font-mono text-[11px] text-slate-300">
+                                  in: {tc.input.replaceAll('\n', '\\n')} → out:{' '}
+                                  {tc.expectedOutput.replaceAll('\n', '\\n')}
+                                </pre>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Edit test case ${tc.orderIndex}`}
+                                  onClick={() => startEditTestCase(tc)}
+                                >
+                                  <Pencil
+                                    className="h-3.5 w-3.5 text-slate-300"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Delete test case ${tc.orderIndex}`}
+                                  onClick={() => handleDeleteTestCase(tc.id)}
+                                >
+                                  <Trash2
+                                    className="h-3.5 w-3.5 text-danger"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -887,6 +1032,19 @@ export function AdminPage() {
           </div>
         )}
       </main>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description ?? ''}
+        confirmLabel={confirmState?.confirmLabel ?? 'Confirm'}
+        variant="danger"
+        isLoading={confirmBusy}
+        onConfirm={() => void executeConfirmedAction()}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+      />
     </div>
   );
 }

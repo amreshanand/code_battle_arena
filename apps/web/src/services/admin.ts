@@ -10,6 +10,7 @@ import type {
   AdminProblemListItemDTO,
   AdminTestCaseDTO,
   AdminUpdateProblemInput,
+  AdminUpdateTestCaseInput,
   AdminUserDTO,
   UserRole,
 } from '@code-battle-arena/shared';
@@ -82,6 +83,12 @@ export const adminApi = {
     apiRequest<{ testCase: AdminTestCaseDTO }>(
       `/admin/problems/${encodeURIComponent(problemId)}/test-cases`,
       { method: 'POST', body: input },
+    ),
+
+  updateTestCase: (testCaseId: string, input: AdminUpdateTestCaseInput) =>
+    apiRequest<{ testCase: AdminTestCaseDTO }>(
+      `/admin/test-cases/${encodeURIComponent(testCaseId)}`,
+      { method: 'PATCH', body: input },
     ),
 
   deleteTestCase: (testCaseId: string) =>

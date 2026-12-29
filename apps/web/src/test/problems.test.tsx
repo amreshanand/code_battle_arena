@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProblemsPage } from '../pages/ProblemsPage';
 import { battleApi } from '../services/battle';
@@ -27,14 +27,20 @@ vi.mock('../services/battle', () => ({
 const mockedList = vi.mocked(battleApi.listProblems);
 const mockedDetail = vi.mocked(battleApi.getProblemBySlug);
 
-function renderPage() {
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location-search">{location.search}</div>;
+}
+
+function renderPage(initialEntry = '/problems') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <ProblemsPage />
+        <LocationDisplay />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -133,5 +139,39 @@ describe('ProblemsPage (Practice Explorer)', () => {
     expect(
       await screen.findByText('Statement for sum-even-squares'),
     ).toBeInTheDocument();
+  });
+
+  it('selects matching problem from ?slug= deep link and updates URL on selection', async () => {
+    renderPage('/problems?slug=balanced-brackets');
+
+    expect(
+      await screen.findByText('Statement for balanced-brackets'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location-search')).toHaveTextContent(
+      '?slug=balanced-brackets',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Sum of Even Squares/i }));
+    expect(
+      await screen.findByText('Statement for sum-even-squares'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location-search')).toHaveTextContent(
+      '?slug=sum-even-squares',
+    );
+  });
+
+  it('handles invalid ?slug= gracefully and allows dismissing notice', async () => {
+    renderPage('/problems?slug=does-not-exist');
+
+    expect(
+      await screen.findByText('Statement for sum-even-squares'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /does-not-exist.*not found/i,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
   });
 });

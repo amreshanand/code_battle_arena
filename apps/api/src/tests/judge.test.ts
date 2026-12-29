@@ -120,12 +120,62 @@ describe('Judge0Provider', () => {
     };
     expect(body.submissions[0]?.enable_network).toBe(false);
     expect(body.submissions[0]?.language_id).toBe(71);
+    expect((body.submissions[0] as Record<string, unknown>).expected_output).toBe(
+      Buffer.from('20', 'utf8').toString('base64'),
+    );
 
     expect(res.verdict).toBe('WRONG_ANSWER');
     expect(res.passed).toBe(1);
     expect(res.total).toBe(2);
     expect(res.executionTimeMs).toBe(30);
     expect(res.memoryKb).toBe(4200);
+  });
+
+  it('omits expected_output from Judge0 payload when expectedOutput is empty (custom stdin)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            stdout: Buffer.from('42\n', 'utf8').toString('base64'),
+            stderr: null,
+            compile_output: null,
+            time: '0.01',
+            memory: 3500,
+            status: { id: 3, description: 'Accepted' },
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const provider = new Judge0Provider({
+      baseUrl: 'https://judge0.example.test',
+      authHeader: 'X-Auth-Token',
+      pythonLangId: 71,
+      cppLangId: 54,
+    });
+
+    const res = await provider.executeBatch({
+      language: 'PYTHON3',
+      code: 'print(input())',
+      timeLimitMs: 2000,
+      memoryLimitMb: 256,
+      testCases: [
+        { orderIndex: 0, input: '42', expectedOutput: '', isHidden: false },
+      ],
+      timeoutMs: 5000,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0]!;
+    const body = JSON.parse(String(init?.body)) as {
+      submissions: Array<Record<string, unknown>>;
+    };
+    expect('expected_output' in body.submissions[0]!).toBe(false);
+    expect(body.submissions[0]?.enable_network).toBe(false);
+    expect(res.cases[0]?.stdout).toBe('42\n');
+    expect(res.executionTimeMs).toBe(10);
+    expect(res.memoryKb).toBe(3500);
   });
 
   it('throws retryable error on HTTP 503 and non-retryable on malformed JSON', async () => {

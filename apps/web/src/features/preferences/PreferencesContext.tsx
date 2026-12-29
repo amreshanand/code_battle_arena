@@ -47,7 +47,7 @@ function applyReducedMotion(reduced: boolean): void {
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const [preferences, setPreferences] =
     useState<UserPreferencesDTO>(FALLBACK_PREFERENCES);
   const [isLoading, setIsLoading] = useState(false);
@@ -58,7 +58,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
 
   // Hydrate preferences on auth change; reset cleanly on logout / account switch.
+  // Do NOT overwrite the anti-flash theme while AuthContext is still resolving the session.
   useEffect(() => {
+    if (authLoading) return;
     const seq = ++requestSeqRef.current;
     if (!userId) {
       setPreferences(FALLBACK_PREFERENCES);
@@ -86,10 +88,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         );
         setIsLoading(false);
       });
-  }, [userId]);
+  }, [authLoading, userId]);
 
   // Apply theme and listen to OS preference changes when SYSTEM is selected.
   useEffect(() => {
+    if (authLoading) return;
     applyThemeToDocument(preferences.theme);
     if (
       preferences.theme !== 'SYSTEM' ||
@@ -102,7 +105,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const onChange = () => applyThemeToDocument('SYSTEM');
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, [preferences.theme]);
+  }, [authLoading, preferences.theme]);
 
   // Apply reduced motion preference globally.
   useEffect(() => {

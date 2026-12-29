@@ -10,7 +10,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
 import { battleApi } from '../services/battle';
@@ -64,22 +64,33 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 export function ProblemsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [difficulty, setDifficulty] = useState<DifficultyFilter>('ALL');
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [previewLang, setPreviewLang] = useState<'PYTHON3' | 'CPP17'>(
     'PYTHON3',
   );
+
+  const urlSlug = searchParams.get('slug')?.trim() || null;
 
   const problemsQuery = useQuery({
     queryKey: ['problems', 'list'],
     queryFn: () => battleApi.listProblems(),
   });
 
+  const allProblems = useMemo(
+    () => problemsQuery.data?.problems ?? [],
+    [problemsQuery.data?.problems],
+  );
+
+  const invalidSlug =
+    Boolean(urlSlug) &&
+    problemsQuery.isSuccess &&
+    !allProblems.some((p) => p.slug === urlSlug);
+
   const filtered = useMemo<ProblemSummaryDTO[]>(() => {
-    const items = problemsQuery.data?.problems ?? [];
     const term = search.trim().toLowerCase();
-    return items.filter((item) => {
+    return allProblems.filter((item) => {
       if (difficulty !== 'ALL' && item.difficulty !== difficulty) return false;
       if (!term) return true;
       return (
@@ -87,14 +98,27 @@ export function ProblemsPage() {
         item.slug.toLowerCase().includes(term)
       );
     });
-  }, [problemsQuery.data?.problems, search, difficulty]);
+  }, [allProblems, search, difficulty]);
 
   const activeSlug = useMemo(() => {
-    if (selectedSlug && filtered.some((p) => p.slug === selectedSlug)) {
-      return selectedSlug;
+    if (urlSlug && filtered.some((p) => p.slug === urlSlug)) {
+      return urlSlug;
     }
     return filtered[0]?.slug ?? null;
-  }, [filtered, selectedSlug]);
+  }, [filtered, urlSlug]);
+
+  const handleSelectProblem = (slug: string) => {
+    if (slug === urlSlug) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('slug', slug);
+    setSearchParams(next);
+  };
+
+  const handleClearInvalidSlug = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('slug');
+    setSearchParams(next, { replace: true });
+  };
 
   const detailQuery = useQuery({
     queryKey: ['problems', 'detail', activeSlug],
@@ -171,6 +195,25 @@ export function ProblemsPage() {
           </div>
         </div>
 
+        {invalidSlug && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          >
+            <span>
+              Problem <span className="font-mono">{urlSlug}</span> was not
+              found. Showing the first available problem instead.
+            </span>
+            <button
+              type="button"
+              onClick={handleClearInvalidSlug}
+              className="font-medium text-amber-100 underline hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {problemsQuery.isLoading ? (
           <div className="mt-6 grid gap-4 lg:grid-cols-[340px_1fr]">
             <div className="space-y-2">
@@ -229,7 +272,7 @@ export function ProblemsPage() {
                   <button
                     key={problem.id}
                     type="button"
-                    onClick={() => setSelectedSlug(problem.slug)}
+                    onClick={() => handleSelectProblem(problem.slug)}
                     aria-current={isSelected ? 'true' : undefined}
                     className={`w-full rounded-lg border p-3.5 text-left transition ${
                       isSelected
