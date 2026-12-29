@@ -1,22 +1,30 @@
 import {
+  adminBulkTestCasesSchema,
+  adminCloneProblemSchema,
   adminCreateProblemSchema,
   adminCreateTestCaseSchema,
+  adminDryRunSchema,
   adminIdParamSchema,
   adminUpdateProblemSchema,
   adminUpdateTestCaseSchema,
   adminUpdateUserRoleSchema,
   adminUpdateUserSuspensionSchema,
+  adminUserSessionParamSchema,
 } from '@code-battle-arena/shared';
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../../middleware/auth.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
+  bulkImportTestCasesHandler,
   cancelMatchHandler,
   cleanupTokensHandler,
+  cloneProblemHandler,
   createProblemHandler,
   createTestCaseHandler,
   deleteProblemHandler,
   deleteTestCaseHandler,
+  dryRunProblemHandler,
+  getAnalyticsHandler,
   getMatchDetailHandler,
   getOverviewHandler,
   getProblemHandler,
@@ -26,8 +34,12 @@ import {
   listMatchesHandler,
   listProblemsHandler,
   listSubmissionsHandler,
+  listUserSessionsHandler,
   listUsersHandler,
+  reconcileMatchesHandler,
+  revokeSingleUserSessionHandler,
   revokeUserSessionsHandler,
+  sendUserPasswordResetHandler,
   updateProblemHandler,
   updateTestCaseHandler,
   updateUserRoleHandler,
@@ -40,6 +52,7 @@ export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
 
 adminRouter.get('/overview', getOverviewHandler);
+adminRouter.get('/analytics', getAnalyticsHandler);
 
 adminRouter.get('/users', listUsersHandler);
 adminRouter.get(
@@ -56,6 +69,21 @@ adminRouter.post(
   '/users/:id/verify-email',
   validateParams(adminIdParamSchema),
   verifyUserEmailHandler,
+);
+adminRouter.get(
+  '/users/:id/sessions',
+  validateParams(adminIdParamSchema),
+  listUserSessionsHandler,
+);
+adminRouter.delete(
+  '/users/:id/sessions/:sessionId',
+  validateParams(adminUserSessionParamSchema),
+  revokeSingleUserSessionHandler,
+);
+adminRouter.post(
+  '/users/:id/send-password-reset',
+  validateParams(adminIdParamSchema),
+  sendUserPasswordResetHandler,
 );
 adminRouter.patch(
   '/users/:id/role',
@@ -99,6 +127,24 @@ adminRouter.post(
   validateBody(adminCreateTestCaseSchema),
   createTestCaseHandler,
 );
+adminRouter.post(
+  '/problems/:id/clone',
+  validateParams(adminIdParamSchema),
+  validateBody(adminCloneProblemSchema),
+  cloneProblemHandler,
+);
+adminRouter.post(
+  '/problems/:id/test-cases/bulk',
+  validateParams(adminIdParamSchema),
+  validateBody(adminBulkTestCasesSchema),
+  bulkImportTestCasesHandler,
+);
+adminRouter.post(
+  '/problems/:id/dry-run',
+  validateParams(adminIdParamSchema),
+  validateBody(adminDryRunSchema),
+  dryRunProblemHandler,
+);
 adminRouter.patch(
   '/test-cases/:id',
   validateParams(adminIdParamSchema),
@@ -131,5 +177,6 @@ adminRouter.get(
 );
 
 adminRouter.post('/maintenance/cleanup-tokens', cleanupTokensHandler);
+adminRouter.post('/maintenance/reconcile-matches', reconcileMatchesHandler);
 
 adminRouter.get('/audit-logs', listAuditLogsHandler);

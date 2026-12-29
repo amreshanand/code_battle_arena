@@ -68,6 +68,10 @@ export function setJudgeProvider(provider: JudgeProvider): void {
   activeProvider = provider;
 }
 
+export function getActiveJudgeProvider(): JudgeProvider {
+  return activeProvider;
+}
+
 export function resetJudgeProvider(): void {
   activeProvider = createDefaultProvider();
 }

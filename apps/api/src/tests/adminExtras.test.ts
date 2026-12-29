@@ -166,4 +166,79 @@ describe('Admin Panel Extended Controls', () => {
       cleanupRes.body.data.result.expiredOrUsedPasswordResetTokens,
     ).toBeGreaterThanOrEqual(1);
   });
+
+  it('supports analytics, clone problem, bulk test-case import, dry run, per-session revoke, admin password reset, and match reconcile', async () => {
+    const admin = await createAdmin('pwr');
+    const player = await signup('pwr_player', 'pwr_player@example.com');
+
+    // Non-admin blocked from new power endpoints
+    await player.agent.get('/api/admin/analytics').expect(403);
+    await player.agent
+      .post('/api/admin/maintenance/reconcile-matches')
+      .expect(403);
+
+    // Analytics
+    const analyticsRes = await admin.agent
+      .get('/api/admin/analytics')
+      .expect(200);
+    expect(analyticsRes.body.data.analytics.window7d.newUsers).toBeGreaterThanOrEqual(2);
+    expect(analyticsRes.body.data.analytics.window30d.newUsers).toBeGreaterThanOrEqual(2);
+
+    // Clone problem + bulk import test cases + dry run
+    const sourceProblem = await prisma.problem.findFirstOrThrow();
+    const cloneRes = await admin.agent
+      .post(`/api/admin/problems/${sourceProblem.id}/clone`)
+      .send({ title: 'Cloned Test Problem', slug: `cloned-${Date.now().toString(36)}` })
+      .expect(201);
+    const clonedId = cloneRes.body.data.problem.id as string;
+
+    const bulkRes = await admin.agent
+      .post(`/api/admin/problems/${clonedId}/test-cases/bulk`)
+      .send({
+        testCases: [
+          { orderIndex: 99, input: '1', expectedOutput: '1', isHidden: false, points: 2 },
+        ],
+      })
+      .expect(200);
+    expect(bulkRes.body.data.importedCount).toBe(1);
+
+    const dryRes = await admin.agent
+      .post(`/api/admin/problems/${clonedId}/dry-run`)
+      .send({ language: 'PYTHON3', code: '# __MOCK:AC__' })
+      .expect(200);
+    expect(dryRes.body.data.result.verdict).toBe('ACCEPTED');
+    expect(dryRes.body.data.result.total).toBeGreaterThanOrEqual(1);
+
+    // Clean up cloned problem so seeded bank stays clean
+    await admin.agent.delete(`/api/admin/problems/${clonedId}`).expect(200);
+
+    // Per-session list & individual revoke
+    const sessionsRes = await admin.agent
+      .get(`/api/admin/users/${player.user.id}/sessions`)
+      .expect(200);
+    expect(sessionsRes.body.data.sessions).toHaveLength(1);
+    const sessionId = sessionsRes.body.data.sessions[0].id as string;
+    await admin.agent
+      .delete(`/api/admin/users/${player.user.id}/sessions/${sessionId}`)
+      .expect(200);
+    await player.agent.post('/api/auth/refresh').expect(401);
+
+    // Admin-triggered password reset (never returns raw token)
+    const resetRes = await admin.agent
+      .post(`/api/admin/users/${player.user.id}/send-password-reset`)
+      .expect(200);
+    expect(resetRes.body.ok).toBe(true);
+    expect(JSON.stringify(resetRes.body)).not.toContain('token=');
+
+    // Match reconcile + audit targetType filter
+    const reconcileRes = await admin.agent
+      .post('/api/admin/maintenance/reconcile-matches')
+      .expect(200);
+    expect(reconcileRes.body.data.result).toHaveProperty('expiredWaiting');
+
+    const auditRes = await admin.agent
+      .get('/api/admin/audit-logs?targetType=System')
+      .expect(200);
+    expect(auditRes.body.data.logs.length).toBeGreaterThanOrEqual(1);
+  });
 });

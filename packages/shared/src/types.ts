@@ -355,6 +355,62 @@ export interface AdminTokenCleanupResultDTO {
   expiredOrUsedEmailVerificationTokens: number;
 }
 
+export interface AdminUserSessionDTO {
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface AdminAnalyticsDTO {
+  window7d: {
+    newUsers: number;
+    matches: number;
+    submissions: number;
+    acceptedSubmissions: number;
+  };
+  window30d: {
+    newUsers: number;
+    matches: number;
+    submissions: number;
+    acceptedSubmissions: number;
+  };
+  verdictBreakdown: Array<{ verdict: Verdict; count: number }>;
+  languageBreakdown: Array<{ language: Language; count: number }>;
+  problemStats: Array<{
+    problemId: string;
+    title: string;
+    slug: string;
+    difficulty: Difficulty;
+    matchCount: number;
+    submissionCount: number;
+    acceptedCount: number;
+    acceptanceRate: number;
+  }>;
+}
+
+export interface AdminDryRunResultDTO {
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  executionTimeMs: number | null;
+  memoryKb: number | null;
+  errorMessage: string | null;
+  cases: Array<{
+    orderIndex: number;
+    isHidden: boolean;
+    passed: boolean;
+    verdict: Verdict;
+    stdout: string | null;
+    expectedOutput: string;
+    stderr: string | null;
+    compileOutput: string | null;
+    executionTimeMs: number | null;
+    memoryKb: number | null;
+  }>;
+}
+
 export interface AdminTestCaseDTO {
   id: string;
   problemId: string;

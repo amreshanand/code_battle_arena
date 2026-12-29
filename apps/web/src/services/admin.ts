@@ -1,7 +1,12 @@
 import type {
+  AdminAnalyticsDTO,
   AdminAuditLogDTO,
+  AdminBulkTestCasesInput,
+  AdminCloneProblemInput,
   AdminCreateProblemInput,
   AdminCreateTestCaseInput,
+  AdminDryRunInput,
+  AdminDryRunResultDTO,
   AdminMatchDetailDTO,
   AdminMatchItemDTO,
   AdminOverviewDTO,
@@ -16,6 +21,7 @@ import type {
   AdminUpdateTestCaseInput,
   AdminUserDetailDTO,
   AdminUserDTO,
+  AdminUserSessionDTO,
   UserRole,
 } from '@code-battle-arena/shared';
 import { apiRequest } from './api';
@@ -25,6 +31,21 @@ export const adminApi = {
     apiRequest<{ overview: AdminOverviewDTO }>('/admin/overview', {
       method: 'GET',
     }),
+
+  getAnalytics: () =>
+    apiRequest<{ analytics: AdminAnalyticsDTO }>('/admin/analytics', {
+      method: 'GET',
+    }),
+
+  reconcileMatches: () =>
+    apiRequest<{
+      result: {
+        started: number;
+        timedOut: number;
+        forfeited: number;
+        expiredWaiting: number;
+      };
+    }>('/admin/maintenance/reconcile-matches', { method: 'POST' }),
 
   listUsers: (
     params: {
@@ -65,6 +86,24 @@ export const adminApi = {
   verifyUserEmail: (userId: string) =>
     apiRequest<{ user: AdminUserDTO }>(
       `/admin/users/${encodeURIComponent(userId)}/verify-email`,
+      { method: 'POST' },
+    ),
+
+  listUserSessions: (userId: string) =>
+    apiRequest<{ sessions: AdminUserSessionDTO[] }>(
+      `/admin/users/${encodeURIComponent(userId)}/sessions`,
+      { method: 'GET' },
+    ),
+
+  revokeSingleUserSession: (userId: string, sessionId: string) =>
+    apiRequest<{ revoked: boolean }>(
+      `/admin/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    ),
+
+  sendUserPasswordReset: (userId: string) =>
+    apiRequest<{ message: string }>(
+      `/admin/users/${encodeURIComponent(userId)}/send-password-reset`,
       { method: 'POST' },
     ),
 
@@ -131,10 +170,31 @@ export const adminApi = {
       { method: 'DELETE' },
     ),
 
-  listMatches: (params: { page?: number; status?: string } = {}) => {
+  cloneProblem: (problemId: string, input: AdminCloneProblemInput = {}) =>
+    apiRequest<{ problem: AdminProblemDetailDTO }>(
+      `/admin/problems/${encodeURIComponent(problemId)}/clone`,
+      { method: 'POST', body: input },
+    ),
+
+  bulkImportTestCases: (problemId: string, input: AdminBulkTestCasesInput) =>
+    apiRequest<{ importedCount: number; testCases: AdminTestCaseDTO[] }>(
+      `/admin/problems/${encodeURIComponent(problemId)}/test-cases/bulk`,
+      { method: 'POST', body: input },
+    ),
+
+  dryRunProblem: (problemId: string, input: AdminDryRunInput) =>
+    apiRequest<{ result: AdminDryRunResultDTO }>(
+      `/admin/problems/${encodeURIComponent(problemId)}/dry-run`,
+      { method: 'POST', body: input },
+    ),
+
+  listMatches: (
+    params: { page?: number; status?: string; search?: string } = {},
+  ) => {
     const qs = new URLSearchParams();
     if (params.page) qs.set('page', String(params.page));
     if (params.status) qs.set('status', params.status);
+    if (params.search) qs.set('search', params.search);
     const suffix = qs.toString();
     return apiRequest<{
       matches: AdminMatchItemDTO[];
@@ -193,13 +253,16 @@ export const adminApi = {
     ),
 
   listAuditLogs: (
-    params: number | { page?: number; action?: string; search?: string } = 1,
+    params:
+      | number
+      | { page?: number; action?: string; targetType?: string; search?: string } = 1,
   ) => {
     const opts = typeof params === 'number' ? { page: params } : params;
     const qs = new URLSearchParams();
     qs.set('page', String(opts.page ?? 1));
     qs.set('limit', '20');
     if (opts.action) qs.set('action', opts.action);
+    if (opts.targetType) qs.set('targetType', opts.targetType);
     if (opts.search) qs.set('search', opts.search);
     return apiRequest<{ logs: AdminAuditLogDTO[]; pagination: AdminPagination }>(
       `/admin/audit-logs?${qs.toString()}`,

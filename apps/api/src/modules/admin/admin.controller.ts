@@ -3,8 +3,11 @@ import {
   adminMatchesQuerySchema,
   adminSubmissionsQuerySchema,
   adminUsersQuerySchema,
+  type AdminBulkTestCasesInput,
+  type AdminCloneProblemInput,
   type AdminCreateProblemInput,
   type AdminCreateTestCaseInput,
+  type AdminDryRunInput,
   type AdminUpdateProblemInput,
   type AdminUpdateTestCaseInput,
   type UserRole,
@@ -13,12 +16,16 @@ import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../utils/errors.js';
 import {
   adminVerifyUserEmail,
+  bulkImportAdminTestCases,
   cleanupExpiredTokens,
+  cloneAdminProblem,
   createAdminProblem,
   createAdminTestCase,
   deleteAdminProblem,
   deleteAdminTestCase,
+  dryRunAdminProblem,
   forceCancelAdminMatch,
+  getAdminAnalytics,
   getAdminMatchDetail,
   getAdminOverview,
   getAdminProblemById,
@@ -28,8 +35,12 @@ import {
   listAdminMatches,
   listAdminProblems,
   listAdminSubmissions,
+  listAdminUserSessions,
   listAdminUsers,
+  reconcileOverdueMatchesAdmin,
   revokeAdminUserSessions,
+  revokeSingleAdminUserSession,
+  sendAdminUserPasswordReset,
   updateAdminProblem,
   updateAdminTestCase,
   updateAdminUserRole,
@@ -324,6 +335,124 @@ export const cleanupTokensHandler: RequestHandler = async (req, res, next) => {
   try {
     const adminId = getAdminId(req);
     const result = await cleanupExpiredTokens(adminId);
+    res.status(200).json({ ok: true, data: { result } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getAnalyticsHandler: RequestHandler = async (_req, res, next) => {
+  try {
+    const analytics = await getAdminAnalytics();
+    res.status(200).json({ ok: true, data: { analytics } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const cloneProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const problem = await cloneAdminProblem(
+      adminId,
+      getParam(req, 'id'),
+      (req.body ?? {}) as AdminCloneProblemInput,
+    );
+    res.status(201).json({ ok: true, data: { problem } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const bulkImportTestCasesHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await bulkImportAdminTestCases(
+      adminId,
+      getParam(req, 'id'),
+      req.body as AdminBulkTestCasesInput,
+    );
+    res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const dryRunProblemHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await dryRunAdminProblem(
+      adminId,
+      getParam(req, 'id'),
+      req.body as AdminDryRunInput,
+    );
+    res.status(200).json({ ok: true, data: { result } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listUserSessionsHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const sessions = await listAdminUserSessions(getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { sessions } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const revokeSingleUserSessionHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await revokeSingleAdminUserSession(
+      adminId,
+      getParam(req, 'id'),
+      getParam(req, 'sessionId'),
+    );
+    res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const sendUserPasswordResetHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await sendAdminUserPasswordReset(
+      adminId,
+      getParam(req, 'id'),
+      req.ip,
+    );
+    res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const reconcileMatchesHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await reconcileOverdueMatchesAdmin(adminId);
     res.status(200).json({ ok: true, data: { result } });
   } catch (err) {
     next(err);

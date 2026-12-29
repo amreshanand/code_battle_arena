@@ -21,6 +21,7 @@ export const adminUsersQuerySchema = adminPaginationQuerySchema.extend({
 
 export const adminMatchesQuerySchema = adminPaginationQuerySchema.extend({
   status: z.enum(MATCH_STATUSES).optional(),
+  search: z.string().trim().max(32).optional(),
 });
 
 export const adminSubmissionsQuerySchema = adminPaginationQuerySchema.extend({
@@ -31,7 +32,29 @@ export const adminSubmissionsQuerySchema = adminPaginationQuerySchema.extend({
 
 export const adminAuditLogsQuerySchema = adminPaginationQuerySchema.extend({
   action: z.string().trim().max(80).optional(),
+  targetType: z.string().trim().max(40).optional(),
   search: z.string().trim().max(100).optional(),
+});
+
+export const adminCloneProblemSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(3)
+    .max(120)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case')
+    .optional(),
+  title: z.string().trim().min(3).max(120).optional(),
+});
+
+export const adminDryRunSchema = z.object({
+  language: z.enum(LANGUAGES),
+  code: z.string().min(1).max(65_536),
+});
+
+export const adminUserSessionParamSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  sessionId: z.string().trim().min(1).max(64),
 });
 
 export const adminUpdateUserRoleSchema = z.object({
@@ -86,6 +109,10 @@ export const adminCreateTestCaseSchema = z.object({
 
 export const adminUpdateTestCaseSchema = adminCreateTestCaseSchema.partial();
 
+export const adminBulkTestCasesSchema = z.object({
+  testCases: z.array(adminCreateTestCaseSchema).min(1).max(100),
+});
+
 export const adminIdParamSchema = z.object({
   id: z.string().trim().min(1).max(64),
 });
@@ -98,3 +125,6 @@ export type AdminCreateProblemInput = z.infer<typeof adminCreateProblemSchema>;
 export type AdminUpdateProblemInput = z.infer<typeof adminUpdateProblemSchema>;
 export type AdminCreateTestCaseInput = z.infer<typeof adminCreateTestCaseSchema>;
 export type AdminUpdateTestCaseInput = z.infer<typeof adminUpdateTestCaseSchema>;
+export type AdminBulkTestCasesInput = z.infer<typeof adminBulkTestCasesSchema>;
+export type AdminCloneProblemInput = z.infer<typeof adminCloneProblemSchema>;
+export type AdminDryRunInput = z.infer<typeof adminDryRunSchema>;

@@ -22,6 +22,7 @@ import { adminApi } from '../../services/admin';
 import { ApiClientError } from '../../services/api';
 import { exportRowsToCsv } from '../../utils/exportCsv';
 import { Button } from '../ui/Button';
+import { AdminUserSessionsSection } from './AdminPowerTools';
 
 const VERDICT_BADGE: Record<string, string> = {
   ACCEPTED: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
@@ -633,6 +634,7 @@ export function AdminUserDetailModal({
               </ul>
             )}
           </div>
+          <AdminUserSessionsSection userId={user.id} />
         </div>
       </div>
     </div>

@@ -33,6 +33,10 @@ import {
   AdminSubmissionsTab,
   AdminUserDetailModal,
 } from '../components/admin/AdminExtrasPanels';
+import {
+  AdminAnalyticsPanel,
+  AdminProblemToolsPanel,
+} from '../components/admin/AdminPowerTools';
 import { exportRowsToCsv } from '../utils/exportCsv';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
@@ -72,9 +76,13 @@ export function AdminPage() {
   const [selectedMatch, setSelectedMatch] =
     useState<AdminMatchDetailDTO | null>(null);
   const [matchStatus, setMatchStatus] = useState('');
+  const [matchSearch, setMatchSearch] = useState('');
+  const [reconcileLoading, setReconcileLoading] = useState(false);
   const [logs, setLogs] = useState<AdminAuditLogDTO[]>([]);
   const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
   const [cleanupLoading, setCleanupLoading] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
 
@@ -138,12 +146,14 @@ export function AdminPage() {
         } else if (active === 'matches') {
           const res = await adminApi.listMatches({
             status: matchStatus || undefined,
+            search: matchSearch.trim() || undefined,
           });
           setMatches(res.matches);
         } else if (active === 'audit') {
           const res = await adminApi.listAuditLogs({
             page: 1,
             action: auditActionFilter || undefined,
+            targetType: auditTargetTypeFilter || undefined,
             search: auditSearch.trim() || undefined,
           });
           setLogs(res.logs);
@@ -158,7 +168,9 @@ export function AdminPage() {
       userStatusFilter,
       userVerifiedFilter,
       matchStatus,
+      matchSearch,
       auditActionFilter,
+      auditTargetTypeFilter,
       auditSearch,
     ],
   );
@@ -467,6 +479,22 @@ export function AdminPage() {
     });
   };
 
+  const handleReconcileMatches = async () => {
+    setReconcileLoading(true);
+    setError(null);
+    try {
+      const { result } = await adminApi.reconcileMatches();
+      setNotice(
+        `Reconciled: ${result.started} started, ${result.timedOut} timed out, ${result.forfeited} forfeited, ${result.expiredWaiting} expired waiting rooms.`,
+      );
+      await loadTab('matches');
+    } catch (err) {
+      flashError(err);
+    } finally {
+      setReconcileLoading(false);
+    }
+  };
+
   const tabs: Array<{ id: AdminTab; label: string; Icon: typeof Shield }> = [
     { id: 'overview', label: 'Overview', Icon: Activity },
     { id: 'problems', label: 'Problems', Icon: BookOpen },
@@ -588,6 +616,8 @@ export function AdminPage() {
               cleanupLoading={cleanupLoading}
               cleanupMessage={cleanupMessage}
             />
+
+            <AdminAnalyticsPanel />
           </div>
         )}
 
@@ -759,6 +789,18 @@ export function AdminPage() {
                         {selectedProblem.testCases.length} test cases
                       </p>
                     </div>
+
+                    <AdminProblemToolsPanel
+                      problem={selectedProblem}
+                      onCloned={(cloned) => {
+                        void loadTab('problems');
+                        setSelectedProblem(cloned);
+                      }}
+                      onTestCasesUpdated={() => {
+                        void handleSelectProblem(selectedProblem.id);
+                        void loadTab('problems');
+                      }}
+                    />
 
                     <form
                       onSubmit={handleAddTestCase}
@@ -1095,20 +1137,46 @@ export function AdminPage() {
         {/* MATCHES */}
         {tab === 'matches' && (
           <div className="mt-6 space-y-4">
-            <select
-              aria-label="Filter matches by status"
-              value={matchStatus}
-              onChange={(e) => setMatchStatus(e.target.value)}
-              className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white"
-            >
-              <option value="">All statuses</option>
-              <option value="WAITING">WAITING</option>
-              <option value="COUNTDOWN">COUNTDOWN</option>
-              <option value="LIVE">LIVE</option>
-              <option value="FINISHED">FINISHED</option>
-              <option value="CANCELLED">CANCELLED</option>
-              <option value="EXPIRED">EXPIRED</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                placeholder="Search room code or problem..."
+                value={matchSearch}
+                onChange={(e) => setMatchSearch(e.target.value)}
+                className="w-full rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white sm:w-64"
+              />
+              <select
+                aria-label="Filter matches by status"
+                value={matchStatus}
+                onChange={(e) => setMatchStatus(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white"
+              >
+                <option value="">All statuses</option>
+                <option value="WAITING">WAITING</option>
+                <option value="COUNTDOWN">COUNTDOWN</option>
+                <option value="LIVE">LIVE</option>
+                <option value="FINISHED">FINISHED</option>
+                <option value="CANCELLED">CANCELLED</option>
+                <option value="EXPIRED">EXPIRED</option>
+              </select>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadTab('matches')}
+              >
+                Search
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isLoading={reconcileLoading}
+                onClick={() => void handleReconcileMatches()}
+              >
+                Reconcile overdue matches
+              </Button>
+            </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
@@ -1274,6 +1342,33 @@ export function AdminPage() {
                 <option value="MAINTENANCE_TOKENS_CLEANED">
                   MAINTENANCE_TOKENS_CLEANED
                 </option>
+                <option value="MAINTENANCE_MATCHES_RECONCILED">
+                  MAINTENANCE_MATCHES_RECONCILED
+                </option>
+                <option value="PROBLEM_CLONED">PROBLEM_CLONED</option>
+                <option value="PROBLEM_DRY_RUN">PROBLEM_DRY_RUN</option>
+                <option value="TEST_CASES_BULK_IMPORTED">
+                  TEST_CASES_BULK_IMPORTED
+                </option>
+                <option value="USER_SESSION_REVOKED">
+                  USER_SESSION_REVOKED
+                </option>
+                <option value="USER_PASSWORD_RESET_SENT">
+                  USER_PASSWORD_RESET_SENT
+                </option>
+              </select>
+              <select
+                aria-label="Filter audit logs by target type"
+                value={auditTargetTypeFilter}
+                onChange={(e) => setAuditTargetTypeFilter(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">All targets</option>
+                <option value="User">User</option>
+                <option value="PROBLEM">Problem</option>
+                <option value="MATCH">Match</option>
+                <option value="Submission">Submission</option>
+                <option value="System">System</option>
               </select>
               <Button
                 type="button"
@@ -1321,25 +1416,47 @@ export function AdminPage() {
                   No admin actions recorded yet.
                 </p>
               ) : (
-                logs.map((l) => (
-                  <div
-                    key={l.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
-                  >
-                    <div>
-                      <span className="font-mono font-semibold text-accent">
-                        {l.action}
-                      </span>{' '}
-                      <span className="text-slate-300">
-                        by <span className="font-mono">{l.adminUsername}</span>{' '}
-                        on {l.targetType}:{l.targetId}
-                      </span>
+                logs.map((l) => {
+                  const hasDetails = l.details !== null && l.details !== undefined;
+                  const expanded = expandedAuditId === l.id;
+                  return (
+                    <div key={l.id} className="px-4 py-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-semibold text-accent">
+                            {l.action}
+                          </span>{' '}
+                          <span className="text-slate-300">
+                            by{' '}
+                            <span className="font-mono">{l.adminUsername}</span>{' '}
+                            on {l.targetType}:{l.targetId}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {hasDetails && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedAuditId(expanded ? null : l.id)
+                              }
+                              className="text-[11px] font-medium text-accent hover:text-blue-400"
+                            >
+                              {expanded ? 'Hide details' : 'View details'}
+                            </button>
+                          )}
+                          <span className="font-mono text-slate-500">
+                            {new Date(l.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                      {expanded && hasDetails && (
+                        <pre className="mt-2 overflow-x-auto rounded border border-slate-800 bg-slate-950 p-2.5 font-mono text-[10px] text-slate-300">
+                          {JSON.stringify(l.details, null, 2)}
+                        </pre>
+                      )}
                     </div>
-                    <span className="font-mono text-slate-500">
-                      {new Date(l.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
