@@ -11,12 +11,14 @@ import {
 } from '../features/auth/RouteGuards';
 import { CreateRoomPage } from '../pages/CreateRoomPage';
 import { DashboardPage } from '../pages/DashboardPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
 import { HistoryPage } from '../pages/HistoryPage';
 import { JoinRoomPage } from '../pages/JoinRoomPage';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProfilePage } from '../pages/ProfilePage';
+import { ResetPasswordPage } from '../pages/ResetPasswordPage';
 import { SignupPage } from '../pages/SignupPage';
 import { WaitingRoomPage } from '../pages/WaitingRoomPage';
 
@@ -59,6 +61,8 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       <Route element={<PublicOnlyRoute />}>
         <Route path="/login" element={<LoginPage />} />

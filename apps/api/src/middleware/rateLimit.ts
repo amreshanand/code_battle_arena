@@ -29,6 +29,20 @@ export const refreshRateLimiter = rateLimit({
   },
 });
 
+export const passwordResetRateLimiter = rateLimit({
+  windowMs: env.RATE_LIMIT_PASSWORD_RESET_WINDOW_MS,
+  limit: env.isTest ? 1000 : env.RATE_LIMIT_PASSWORD_RESET_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    ok: false,
+    error: {
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Too many password reset requests. Please try again later.',
+    },
+  },
+});
+
 export const roomRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_ROOM_WINDOW_MS,
   limit: env.isTest ? 1000 : env.RATE_LIMIT_ROOM_MAX,

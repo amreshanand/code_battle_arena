@@ -1,7 +1,9 @@
 import type {
   ApiResponse,
   AuthSessionResponse,
+  ForgotPasswordInput,
   LoginInput,
+  ResetPasswordInput,
   SignupInput,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
@@ -18,6 +20,8 @@ import {
   loginUser,
   logoutUser,
   refreshAuthSession,
+  requestPasswordReset,
+  resetPassword,
   signupUser,
 } from './auth.service.js';
 
@@ -131,4 +135,37 @@ export const meHandler: RequestHandler = (req, res, next) => {
     data: { user: req.user },
   };
   res.status(200).json(body);
+};
+
+export const forgotPasswordHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const input = req.body as ForgotPasswordInput;
+    const result = await requestPasswordReset(input, extractSessionMeta(req));
+
+    const body: ApiResponse<{ message: string }> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resetPasswordHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const input = req.body as ResetPasswordInput;
+    const result = await resetPassword(input);
+
+    // Do not auto-login; ensure any existing browser cookies are cleared.
+    clearAuthCookies(res);
+
+    const body: ApiResponse<{ message: string }> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
 };

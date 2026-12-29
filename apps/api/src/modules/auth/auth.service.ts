@@ -1,12 +1,15 @@
 import type {
   AuthUserDTO,
+  ForgotPasswordInput,
   LoginInput,
+  ResetPasswordInput,
   SignupInput,
 } from '@code-battle-arena/shared';
 import { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
+import { getEmailProvider } from '../../services/email/email.service.js';
 import { AppError } from '../../utils/errors.js';
 import { disconnectUserSockets } from '../../sockets/socketSessions.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
@@ -387,4 +390,224 @@ export async function logoutUser(
   disconnectUserSockets(session.userId);
   logger.info({ userId: session.userId }, 'User logged out');
   return session.userId;
+}
+
+export const FORGOT_PASSWORD_GENERIC_MESSAGE =
+  'If an account matches that email, a password reset link has been sent.';
+
+export async function requestPasswordReset(
+  input: ForgotPasswordInput,
+  meta: SessionMeta,
+): Promise<{ message: string }> {
+  const emailProvider = getEmailProvider();
+  if (emailProvider.name === 'unconfigured') {
+    throw new AppError(
+      503,
+      'EMAIL_NOT_CONFIGURED',
+      'Email delivery is not configured. Please contact an administrator.',
+    );
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      isSuspended: true,
+    },
+  });
+
+  if (!user || user.isSuspended) {
+    return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+  }
+
+  const rawToken = generateRefreshToken();
+  const tokenHash = hashRefreshToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(
+    now.getTime() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
+  );
+  const ipAddress = meta.ipAddress ? meta.ipAddress.slice(0, 64) : null;
+
+  await prisma.$transaction(async (tx) => {
+    // Invalidate any previously issued unused reset tokens for this user.
+    await tx.passwordResetToken.updateMany({
+      where: {
+        userId: user.id,
+        usedAt: null,
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    await tx.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+        ipAddress,
+      },
+    });
+  });
+
+  const resetUrl = `${env.appBaseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+  try {
+    await emailProvider.sendPasswordResetEmail({
+      to: user.email,
+      username: user.username,
+      resetUrl,
+      expiresInMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+    });
+  } catch (err) {
+    // Remove the undelivered token so unused tokens do not pile up on provider outages.
+    await prisma.passwordResetToken
+      .deleteMany({ where: { tokenHash } })
+      .catch(() => undefined);
+
+    logger.error(
+      {
+        userId: user.id,
+        emailProvider: emailProvider.name,
+        errName: err instanceof Error ? err.name : 'UnknownError',
+      },
+      'Failed to dispatch password reset email',
+    );
+
+    if (err instanceof AppError) {
+      throw err;
+    }
+    throw new AppError(
+      503,
+      'EMAIL_DELIVERY_FAILED',
+      'Unable to send password reset email right now. Please try again later.',
+    );
+  }
+
+  logger.info({ userId: user.id }, 'Password reset email dispatched');
+  return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+}
+
+export async function resetPassword(
+  input: ResetPasswordInput,
+): Promise<{ message: string }> {
+  if (Buffer.byteLength(input.newPassword, 'utf8') > 72) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'Password exceeds maximum allowed byte length (72 bytes)',
+    );
+  }
+
+  const tokenHash = hashRefreshToken(input.token);
+  const now = new Date();
+  const newPasswordHash = await hashPassword(input.newPassword);
+
+  const userId = await prisma.$transaction(async (tx) => {
+    const existing = await tx.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        usedAt: true,
+        user: {
+          select: {
+            isSuspended: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new AppError(
+        400,
+        'INVALID_RESET_TOKEN',
+        'This password reset link is invalid or has expired.',
+      );
+    }
+
+    if (existing.user.isSuspended) {
+      throw new AppError(
+        403,
+        'ACCOUNT_SUSPENDED',
+        'This account has been suspended by an administrator',
+      );
+    }
+
+    if (existing.usedAt !== null) {
+      throw new AppError(
+        400,
+        'RESET_TOKEN_USED',
+        'This password reset link has already been used.',
+      );
+    }
+
+    if (existing.expiresAt.getTime() <= now.getTime()) {
+      throw new AppError(
+        400,
+        'RESET_TOKEN_EXPIRED',
+        'This password reset link has expired. Please request a new one.',
+      );
+    }
+
+    // Atomic single-use consumption guards against concurrent token replay.
+    const consumed = await tx.passwordResetToken.updateMany({
+      where: {
+        id: existing.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    if (consumed.count !== 1) {
+      throw new AppError(
+        400,
+        'RESET_TOKEN_USED',
+        'This password reset link has already been used.',
+      );
+    }
+
+    // Invalidate any other unused reset tokens for the same user.
+    await tx.passwordResetToken.updateMany({
+      where: {
+        userId: existing.userId,
+        usedAt: null,
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    await tx.user.update({
+      where: { id: existing.userId },
+      data: { passwordHash: newPasswordHash },
+    });
+
+    // Revoke every active refresh session across all devices.
+    await tx.refreshSession.updateMany({
+      where: {
+        userId: existing.userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: now,
+      },
+    });
+
+    return existing.userId;
+  });
+
+  disconnectUserSockets(userId);
+  logger.info({ userId }, 'Password reset completed; sessions revoked');
+
+  return {
+    message:
+      'Your password has been reset successfully. Please sign in with your new password.',
+  };
 }

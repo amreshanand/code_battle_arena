@@ -1,6 +1,8 @@
 import type {
   AuthSessionResponse,
+  ForgotPasswordInput,
   LoginInput,
+  ResetPasswordInput,
   SignupInput,
 } from '@code-battle-arena/shared';
 import { apiRequest } from './api';
@@ -23,6 +25,20 @@ export const authApi = {
   logout: () =>
     apiRequest<{ message: string }>('/auth/logout', {
       method: 'POST',
+      skipAuthRefresh: true,
+    }),
+
+  forgotPassword: (input: ForgotPasswordInput) =>
+    apiRequest<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: input,
+      skipAuthRefresh: true,
+    }),
+
+  resetPassword: (input: ResetPasswordInput) =>
+    apiRequest<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: input,
       skipAuthRefresh: true,
     }),
 

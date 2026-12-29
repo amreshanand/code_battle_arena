@@ -50,6 +50,20 @@ export const envSchema = z
       .min(1000)
       .default(900_000),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).default(20),
+    RATE_LIMIT_PASSWORD_RESET_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(900_000),
+    RATE_LIMIT_PASSWORD_RESET_MAX: z.coerce.number().int().min(1).default(5),
+    EMAIL_PROVIDER: z.enum(['console', 'test', 'unconfigured']).optional(),
+    APP_BASE_URL: z.string().url().default('http://localhost:5173'),
+    PASSWORD_RESET_TTL_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(5)
+      .max(1440)
+      .default(30),
     RATE_LIMIT_ROOM_WINDOW_MS: z.coerce
       .number()
       .int()
@@ -127,6 +141,14 @@ export const envSchema = z
             'JUDGE_PROVIDER cannot be "mock" in production; configure isolated Judge0',
         });
       }
+      if (data.EMAIL_PROVIDER === 'console' || data.EMAIL_PROVIDER === 'test') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['EMAIL_PROVIDER'],
+          message:
+            'EMAIL_PROVIDER cannot be "console" or "test" in production',
+        });
+      }
     }
     if (data.JUDGE_PROVIDER === 'judge0' && !data.JUDGE0_BASE_URL) {
       ctx.addIssue({
@@ -195,6 +217,14 @@ export const env = {
   ...raw,
   isProduction: raw.NODE_ENV === 'production',
   isTest: raw.NODE_ENV === 'test',
+  appBaseUrl: raw.APP_BASE_URL.replace(/\/+$/, ''),
+  effectiveEmailProvider:
+    raw.EMAIL_PROVIDER ??
+    (raw.NODE_ENV === 'production'
+      ? 'unconfigured'
+      : raw.NODE_ENV === 'test'
+        ? 'test'
+        : 'console'),
   cookieSecure: raw.COOKIE_SECURE ?? raw.NODE_ENV === 'production',
   cookieDomain:
     raw.COOKIE_DOMAIN && raw.COOKIE_DOMAIN.trim().length > 0
