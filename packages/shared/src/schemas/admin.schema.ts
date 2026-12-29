@@ -17,6 +17,17 @@ export const adminUsersQuerySchema = adminPaginationQuerySchema.extend({
   role: z.enum(USER_ROLES).optional(),
   suspended: z.enum(['true', 'false']).optional(),
   verified: z.enum(['true', 'false']).optional(),
+  sort: z.enum(['createdAt', 'matches', 'submissions']).optional(),
+});
+
+export const adminBulkUserActionSchema = z.object({
+  userIds: z.array(z.string().trim().min(1).max(64)).min(1).max(50),
+  action: z.enum(['SUSPEND', 'UNSUSPEND', 'REVOKE_SESSIONS']),
+  reason: z.string().trim().max(255).optional(),
+});
+
+export const adminForceDrawSchema = z.object({
+  reason: z.string().trim().max(255).optional(),
 });
 
 export const adminMatchesQuerySchema = adminPaginationQuerySchema.extend({
@@ -34,6 +45,8 @@ export const adminAuditLogsQuerySchema = adminPaginationQuerySchema.extend({
   action: z.string().trim().max(80).optional(),
   targetType: z.string().trim().max(40).optional(),
   search: z.string().trim().max(100).optional(),
+  from: z.string().trim().max(40).optional(),
+  to: z.string().trim().max(40).optional(),
 });
 
 export const adminCloneProblemSchema = z.object({
@@ -128,3 +141,5 @@ export type AdminUpdateTestCaseInput = z.infer<typeof adminUpdateTestCaseSchema>
 export type AdminBulkTestCasesInput = z.infer<typeof adminBulkTestCasesSchema>;
 export type AdminCloneProblemInput = z.infer<typeof adminCloneProblemSchema>;
 export type AdminDryRunInput = z.infer<typeof adminDryRunSchema>;
+export type AdminBulkUserActionInput = z.infer<typeof adminBulkUserActionSchema>;
+export type AdminForceDrawInput = z.infer<typeof adminForceDrawSchema>;

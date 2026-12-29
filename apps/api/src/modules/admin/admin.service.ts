@@ -3,6 +3,7 @@ import type {
   AdminAuditLogDTO,
   AdminAuditLogsQuery,
   AdminBulkTestCasesInput,
+  AdminBulkUserActionInput,
   AdminCloneProblemInput,
   AdminCreateProblemInput,
   AdminCreateTestCaseInput,
@@ -36,7 +37,11 @@ import { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { requestPasswordReset } from '../auth/auth.service.js';
-import { getActiveJudgeProvider } from '../../services/judge/judge.service.js';
+import {
+  getActiveJudgeProvider,
+  getJudgeQueue,
+  processSubmissionJob,
+} from '../../services/judge/judge.service.js';
 import { reconcileMatches } from '../../services/match-engine/matchEngine.js';
 import { emitMatchEnd } from '../../sockets/emitters.js';
 import { disconnectUserSockets } from '../../sockets/socketSessions.js';
@@ -169,6 +174,13 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
     ];
   }
 
+  const orderBy: Prisma.UserOrderByWithRelationInput =
+    query.sort === 'matches'
+      ? { matchPlayers: { _count: 'desc' } }
+      : query.sort === 'submissions'
+        ? { submissions: { _count: 'desc' } }
+        : { createdAt: 'desc' };
+
   const now = new Date();
   const skip = (query.page - 1) * query.limit;
   const [total, rows] = await Promise.all([
@@ -177,7 +189,7 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
       where,
       skip,
       take: query.limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       select: {
         id: true,
         username: true,
@@ -1357,6 +1369,22 @@ export async function listAdminAuditLogs(
       { admin: { username: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
+  if (query.from || query.to) {
+    const createdAt: Prisma.DateTimeFilter = {};
+    if (query.from) {
+      const d = new Date(query.from);
+      if (!Number.isNaN(d.getTime())) createdAt.gte = d;
+    }
+    if (query.to) {
+      const d = new Date(query.to);
+      if (!Number.isNaN(d.getTime())) {
+        // Include the whole end day if a YYYY-MM-DD date is passed.
+        if (query.to.length === 10) d.setUTCHours(23, 59, 59, 999);
+        createdAt.lte = d;
+      }
+    }
+    if (Object.keys(createdAt).length > 0) where.createdAt = createdAt;
+  }
 
   const skip = (query.page - 1) * query.limit;
   const [total, rows] = await Promise.all([
@@ -1773,4 +1801,254 @@ export async function reconcileOverdueMatchesAdmin(
     result as unknown as Prisma.InputJsonValue,
   );
   return result;
+}
+
+export async function bulkUserActionAdmin(
+  adminId: string,
+  input: AdminBulkUserActionInput,
+): Promise<{ affectedCount: number; skippedIds: string[] }> {
+  const uniqueIds = Array.from(new Set(input.userIds));
+  const skippedIds: string[] = [];
+  let affectedCount = 0;
+
+  if (input.action === 'REVOKE_SESSIONS') {
+    const now = new Date();
+    const res = await prisma.refreshSession.updateMany({
+      where: { userId: { in: uniqueIds }, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    for (const uid of uniqueIds) disconnectUserSockets(uid);
+    affectedCount = res.count;
+  } else {
+    const suspend = input.action === 'SUSPEND';
+    await prisma.$transaction(async (tx) => {
+      if (suspend) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('code_battle_arena:last_admin'))`;
+      }
+      for (const targetId of uniqueIds) {
+        if (suspend && targetId === adminId) {
+          skippedIds.push(targetId);
+          continue;
+        }
+        const target = await tx.user.findUnique({
+          where: { id: targetId },
+          select: { id: true, role: true, isSuspended: true },
+        });
+        if (!target) {
+          skippedIds.push(targetId);
+          continue;
+        }
+        if (suspend && target.role === 'ADMIN' && !target.isSuspended) {
+          const activeAdmins = await tx.user.count({
+            where: { role: 'ADMIN', isSuspended: false },
+          });
+          if (activeAdmins <= 1) {
+            skippedIds.push(targetId);
+            continue;
+          }
+        }
+        await tx.user.update({
+          where: { id: targetId },
+          data: { isSuspended: suspend },
+        });
+        if (suspend) {
+          await tx.refreshSession.updateMany({
+            where: { userId: targetId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        }
+        affectedCount++;
+      }
+    });
+    if (suspend) {
+      for (const uid of uniqueIds) {
+        if (!skippedIds.includes(uid)) disconnectUserSockets(uid);
+      }
+    }
+  }
+
+  await logAdminAction(adminId, 'USERS_BULK_ACTION', 'User', 'bulk', {
+    action: input.action,
+    requestedCount: uniqueIds.length,
+    affectedCount,
+    skippedCount: skippedIds.length,
+    ...(input.reason ? { reason: input.reason } : {}),
+  });
+
+  return { affectedCount, skippedIds };
+}
+
+export async function forceDrawAdminMatch(
+  adminId: string,
+  matchId: string,
+  reason?: string,
+): Promise<AdminMatchItemDTO> {
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.match.findUnique({
+      where: { id: matchId },
+      select: { id: true, status: true },
+    });
+    if (!existing) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', 'Match not found');
+    }
+    if (
+      existing.status !== 'WAITING' &&
+      existing.status !== 'COUNTDOWN' &&
+      existing.status !== 'LIVE'
+    ) {
+      throw new AppError(
+        409,
+        'MATCH_NOT_ACTIVE',
+        'Only WAITING, COUNTDOWN, or LIVE matches can be forced to draw',
+      );
+    }
+
+    const res = await tx.match.updateMany({
+      where: {
+        id: matchId,
+        status: { in: ['WAITING', 'COUNTDOWN', 'LIVE'] },
+      },
+      data: {
+        status: 'FINISHED',
+        endReason: 'TIMEOUT_DRAW',
+        winnerId: null,
+        finishedAt: now,
+      },
+    });
+    if (res.count !== 1) {
+      throw new AppError(
+        409,
+        'MATCH_NOT_ACTIVE',
+        'Match is no longer active',
+      );
+    }
+
+    return tx.match.findUniqueOrThrow({
+      where: { id: matchId },
+      select: {
+        id: true,
+        roomCode: true,
+        status: true,
+        endReason: true,
+        hostId: true,
+        problemId: true,
+        waitingExpiresAt: true,
+        countdownEndsAt: true,
+        startedAt: true,
+        endsAt: true,
+        finishedAt: true,
+        winnerId: true,
+        createdAt: true,
+        problem: { select: { title: true } },
+        players: {
+          orderBy: { joinedAt: 'asc' },
+          select: {
+            userId: true,
+            isReady: true,
+            bestPassed: true,
+            bestTotal: true,
+            connectionStatus: true,
+            disconnectedAt: true,
+            joinedAt: true,
+            user: { select: { username: true } },
+          },
+        },
+        _count: { select: { submissions: true } },
+      },
+    });
+  });
+
+  const players: RoomPlayerDTO[] = updated.players.map((p) => ({
+    userId: p.userId,
+    username: p.user.username,
+    role: p.userId === updated.hostId ? 'HOST' : 'GUEST',
+    isHost: p.userId === updated.hostId,
+    isReady: p.isReady,
+    bestPassed: p.bestPassed,
+    bestTotal: p.bestTotal,
+    connectionStatus: p.connectionStatus,
+    disconnectedAt: p.disconnectedAt ? p.disconnectedAt.toISOString() : null,
+    joinedAt: p.joinedAt.toISOString(),
+  }));
+
+  const state: RoomStateDTO = {
+    id: updated.id,
+    roomCode: updated.roomCode,
+    status: updated.status,
+    endReason: updated.endReason,
+    hostId: updated.hostId,
+    problemId: updated.problemId,
+    waitingExpiresAt: updated.waitingExpiresAt.toISOString(),
+    countdownEndsAt: updated.countdownEndsAt
+      ? updated.countdownEndsAt.toISOString()
+      : null,
+    startedAt: updated.startedAt ? updated.startedAt.toISOString() : null,
+    endsAt: updated.endsAt ? updated.endsAt.toISOString() : null,
+    finishedAt: updated.finishedAt ? updated.finishedAt.toISOString() : null,
+    winnerId: updated.winnerId,
+    createdAt: updated.createdAt.toISOString(),
+    serverNow: now.toISOString(),
+    maxPlayers: 2,
+    bothReady: false,
+    players,
+  };
+
+  emitMatchEnd(state);
+
+  await logAdminAction(adminId, 'MATCH_FORCE_DRAW', 'MATCH', matchId, {
+    ...(reason ? { reason } : {}),
+  });
+
+  return {
+    id: updated.id,
+    roomCode: updated.roomCode,
+    status: updated.status,
+    endReason: updated.endReason,
+    winnerId: updated.winnerId,
+    problemTitle: updated.problem?.title ?? null,
+    players: updated.players.map((p) => ({
+      userId: p.userId,
+      username: p.user.username,
+    })),
+    submissionCount: updated._count.submissions,
+    createdAt: updated.createdAt.toISOString(),
+    startedAt: updated.startedAt ? updated.startedAt.toISOString() : null,
+    finishedAt: updated.finishedAt ? updated.finishedAt.toISOString() : null,
+  };
+}
+
+export async function rejudgeAdminSubmission(
+  adminId: string,
+  submissionId: string,
+): Promise<{ queued: boolean; submissionId: string }> {
+  const existing = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: { id: true, matchId: true, verdict: true },
+  });
+  if (!existing) {
+    throw new AppError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
+  }
+  if (existing.verdict !== 'JUDGE_ERROR') {
+    throw new AppError(
+      409,
+      'SUBMISSION_NOT_REJUDGABLE',
+      'Only JUDGE_ERROR submissions can be re-queued for judging',
+    );
+  }
+
+  await prisma.submission.update({
+    where: { id: submissionId },
+    data: { verdict: 'QUEUED', errorMessage: null },
+  });
+
+  getJudgeQueue().enqueue(submissionId, () =>
+    processSubmissionJob(submissionId),
+  );
+
+  await logAdminAction(adminId, 'SUBMISSION_REJUDGED', 'Submission', submissionId, {
+    matchId: existing.matchId,
+  });
+
+  return { queued: true, submissionId };
 }

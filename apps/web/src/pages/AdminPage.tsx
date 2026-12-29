@@ -69,6 +69,8 @@ export function AdminPage() {
   const [userRoleFilter, setUserRoleFilter] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('');
   const [userVerifiedFilter, setUserVerifiedFilter] = useState('');
+  const [userSort, setUserSort] = useState('');
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [inspectedUser, setInspectedUser] =
     useState<AdminUserDetailDTO | null>(null);
   const [userActionBusy, setUserActionBusy] = useState(false);
@@ -77,11 +79,14 @@ export function AdminPage() {
     useState<AdminMatchDetailDTO | null>(null);
   const [matchStatus, setMatchStatus] = useState('');
   const [matchSearch, setMatchSearch] = useState('');
+  const [matchAutoRefresh, setMatchAutoRefresh] = useState(false);
   const [reconcileLoading, setReconcileLoading] = useState(false);
   const [logs, setLogs] = useState<AdminAuditLogDTO[]>([]);
   const [auditActionFilter, setAuditActionFilter] = useState('');
   const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
+  const [auditFrom, setAuditFrom] = useState('');
+  const [auditTo, setAuditTo] = useState('');
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
   const [cleanupLoading, setCleanupLoading] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
@@ -141,6 +146,7 @@ export function AdminPage() {
             role: userRoleFilter || undefined,
             suspended: userStatusFilter || undefined,
             verified: userVerifiedFilter || undefined,
+            sort: userSort || undefined,
           });
           setUsers(res.users);
         } else if (active === 'matches') {
@@ -155,6 +161,8 @@ export function AdminPage() {
             action: auditActionFilter || undefined,
             targetType: auditTargetTypeFilter || undefined,
             search: auditSearch.trim() || undefined,
+            from: auditFrom || undefined,
+            to: auditTo || undefined,
           });
           setLogs(res.logs);
         }
@@ -167,11 +175,14 @@ export function AdminPage() {
       userRoleFilter,
       userStatusFilter,
       userVerifiedFilter,
+      userSort,
       matchStatus,
       matchSearch,
       auditActionFilter,
       auditTargetTypeFilter,
       auditSearch,
+      auditFrom,
+      auditTo,
     ],
   );
 
@@ -493,6 +504,51 @@ export function AdminPage() {
     } finally {
       setReconcileLoading(false);
     }
+  };
+
+  useEffect(() => {
+    if (tab !== 'matches' || !matchAutoRefresh) return;
+    const id = window.setInterval(() => {
+      void loadTab('matches');
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [tab, matchAutoRefresh, loadTab]);
+
+  const handleBulkUserAction = async (
+    action: 'SUSPEND' | 'UNSUSPEND' | 'REVOKE_SESSIONS',
+  ) => {
+    if (selectedUserIds.length === 0) return;
+    setUserActionBusy(true);
+    setError(null);
+    try {
+      const res = await adminApi.bulkUserAction({
+        userIds: selectedUserIds,
+        action,
+      });
+      setNotice(
+        `Bulk ${action}: ${res.affectedCount} affected${res.skippedIds.length ? `, ${res.skippedIds.length} skipped` : ''}.`,
+      );
+      setSelectedUserIds([]);
+      await loadTab('users');
+    } catch (err) {
+      flashError(err);
+    } finally {
+      setUserActionBusy(false);
+    }
+  };
+
+  const handleForceDrawMatch = (matchId: string) => {
+    setConfirmState({
+      title: 'Force match to draw?',
+      description:
+        'Ends this active match immediately as TIMEOUT_DRAW with no winner. This cannot be undone.',
+      confirmLabel: 'Force draw',
+      action: async () => {
+        await adminApi.forceDrawMatch(matchId, 'Admin intervention');
+        setNotice('Match forced to TIMEOUT_DRAW.');
+        await loadTab('matches');
+      },
+    });
   };
 
   const tabs: Array<{ id: AdminTab; label: string; Icon: typeof Shield }> = [
@@ -995,6 +1051,16 @@ export function AdminPage() {
                 <option value="true">Verified</option>
                 <option value="false">Unverified</option>
               </select>
+              <select
+                aria-label="Sort users"
+                value={userSort}
+                onChange={(e) => setUserSort(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">Newest first</option>
+                <option value="matches">Most matches</option>
+                <option value="submissions">Most submissions</option>
+              </select>
               <Button
                 type="button"
                 variant="secondary"
@@ -1043,6 +1109,49 @@ export function AdminPage() {
               </Button>
             </div>
 
+            {selectedUserIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2 text-xs">
+                <span className="font-medium text-white">
+                  {selectedUserIds.length} selected
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={userActionBusy}
+                  onClick={() => void handleBulkUserAction('SUSPEND')}
+                >
+                  Bulk suspend
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={userActionBusy}
+                  onClick={() => void handleBulkUserAction('UNSUSPEND')}
+                >
+                  Bulk unsuspend
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={userActionBusy}
+                  onClick={() => void handleBulkUserAction('REVOKE_SESSIONS')}
+                >
+                  Bulk sign-out
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedUserIds([])}
+                >
+                  Clear
+                </Button>
+              </div>
+            )}
+
             <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
               {users.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-slate-400">
@@ -1051,12 +1160,27 @@ export function AdminPage() {
               ) : (
                 users.map((u) => {
                   const isSelf = u.id === currentAdmin?.id;
+                  const checked = selectedUserIds.includes(u.id);
                   return (
                     <div
                       key={u.id}
                       className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select user ${u.username}`}
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedUserIds((prev) =>
+                              prev.includes(u.id)
+                                ? prev.filter((x) => x !== u.id)
+                                : [...prev, u.id],
+                            )
+                          }
+                          className="mt-0.5 rounded border-slate-600 bg-slate-900"
+                        />
+                        <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-medium text-white">
                             {u.username}
@@ -1085,6 +1209,7 @@ export function AdminPage() {
                           {u.submissionCount} submissions ·{' '}
                           {u.activeSessionCount ?? 0} sessions
                         </p>
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <Button
@@ -1176,6 +1301,14 @@ export function AdminPage() {
               >
                 Reconcile overdue matches
               </Button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={matchAutoRefresh}
+                  onChange={(e) => setMatchAutoRefresh(e.target.checked)}
+                />
+                Auto-refresh (5s)
+              </label>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
@@ -1216,18 +1349,28 @@ export function AdminPage() {
                         </p>
                       </button>
                       {isActive && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void handleCancelMatch(m.id)}
-                        >
-                          <XCircle
-                            className="h-3.5 w-3.5 text-danger"
-                            aria-hidden="true"
-                          />
-                          Force cancel
-                        </Button>
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleForceDrawMatch(m.id)}
+                          >
+                            Force draw
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleCancelMatch(m.id)}
+                          >
+                            <XCircle
+                              className="h-3.5 w-3.5 text-danger"
+                              aria-hidden="true"
+                            />
+                            Force cancel
+                          </Button>
+                        </div>
                       )}
                     </div>
                   );
@@ -1370,6 +1513,20 @@ export function AdminPage() {
                 <option value="Submission">Submission</option>
                 <option value="System">System</option>
               </select>
+              <input
+                type="date"
+                aria-label="Audit log from date"
+                value={auditFrom}
+                onChange={(e) => setAuditFrom(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              />
+              <input
+                type="date"
+                aria-label="Audit log to date"
+                value={auditTo}
+                onChange={(e) => setAuditTo(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              />
               <Button
                 type="button"
                 variant="secondary"

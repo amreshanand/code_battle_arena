@@ -1,9 +1,11 @@
 import {
   adminBulkTestCasesSchema,
+  adminBulkUserActionSchema,
   adminCloneProblemSchema,
   adminCreateProblemSchema,
   adminCreateTestCaseSchema,
   adminDryRunSchema,
+  adminForceDrawSchema,
   adminIdParamSchema,
   adminUpdateProblemSchema,
   adminUpdateTestCaseSchema,
@@ -16,6 +18,7 @@ import { requireAdmin, requireAuth } from '../../middleware/auth.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
   bulkImportTestCasesHandler,
+  bulkUserActionHandler,
   cancelMatchHandler,
   cleanupTokensHandler,
   cloneProblemHandler,
@@ -24,6 +27,7 @@ import {
   deleteProblemHandler,
   deleteTestCaseHandler,
   dryRunProblemHandler,
+  forceDrawMatchHandler,
   getAnalyticsHandler,
   getMatchDetailHandler,
   getOverviewHandler,
@@ -37,6 +41,7 @@ import {
   listUserSessionsHandler,
   listUsersHandler,
   reconcileMatchesHandler,
+  rejudgeSubmissionHandler,
   revokeSingleUserSessionHandler,
   revokeUserSessionsHandler,
   sendUserPasswordResetHandler,
@@ -55,6 +60,11 @@ adminRouter.get('/overview', getOverviewHandler);
 adminRouter.get('/analytics', getAnalyticsHandler);
 
 adminRouter.get('/users', listUsersHandler);
+adminRouter.post(
+  '/users/bulk-action',
+  validateBody(adminBulkUserActionSchema),
+  bulkUserActionHandler,
+);
 adminRouter.get(
   '/users/:id',
   validateParams(adminIdParamSchema),
@@ -168,12 +178,23 @@ adminRouter.post(
   validateParams(adminIdParamSchema),
   cancelMatchHandler,
 );
+adminRouter.post(
+  '/matches/:id/force-draw',
+  validateParams(adminIdParamSchema),
+  validateBody(adminForceDrawSchema),
+  forceDrawMatchHandler,
+);
 
 adminRouter.get('/submissions', listSubmissionsHandler);
 adminRouter.get(
   '/submissions/:id',
   validateParams(adminIdParamSchema),
   getSubmissionHandler,
+);
+adminRouter.post(
+  '/submissions/:id/rejudge',
+  validateParams(adminIdParamSchema),
+  rejudgeSubmissionHandler,
 );
 
 adminRouter.post('/maintenance/cleanup-tokens', cleanupTokensHandler);

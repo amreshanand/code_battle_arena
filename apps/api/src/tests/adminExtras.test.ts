@@ -241,4 +241,72 @@ describe('Admin Panel Extended Controls', () => {
       .expect(200);
     expect(auditRes.body.data.logs.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('supports bulk user actions, sorting, force-draw, re-judge, and audit date filters', async () => {
+    const admin = await createAdmin('blk');
+    const u1 = await signup('blk_one', 'blk_one@example.com');
+    const u2 = await signup('blk_two', 'blk_two@example.com');
+
+    // Non-admin blocked
+    await u1.agent
+      .post('/api/admin/users/bulk-action')
+      .send({ userIds: [u2.user.id], action: 'SUSPEND' })
+      .expect(403);
+
+    // Bulk suspend skips self and suspends u1/u2
+    const bulkRes = await admin.agent
+      .post('/api/admin/users/bulk-action')
+      .send({ userIds: [admin.user.id, u1.user.id, u2.user.id], action: 'SUSPEND' })
+      .expect(200);
+    expect(bulkRes.body.data.affectedCount).toBe(2);
+    expect(bulkRes.body.data.skippedIds).toContain(admin.user.id);
+
+    // Sort users by matches
+    await admin.agent.get('/api/admin/users?sort=matches').expect(200);
+
+    // Force-draw active match
+    const problem = await prisma.problem.findFirstOrThrow();
+    const match = await prisma.match.create({
+      data: {
+        roomCode: 'DRW12345',
+        hostId: u1.user.id,
+        problemId: problem.id,
+        status: 'LIVE',
+        waitingExpiresAt: new Date(Date.now() + 60_000),
+        startedAt: new Date(),
+        endsAt: new Date(Date.now() + 600_000),
+      },
+    });
+    const drawRes = await admin.agent
+      .post(`/api/admin/matches/${match.id}/force-draw`)
+      .send({ reason: 'Stuck judge' })
+      .expect(200);
+    expect(drawRes.body.data.match.status).toBe('FINISHED');
+    expect(drawRes.body.data.match.endReason).toBe('TIMEOUT_DRAW');
+
+    // Re-judge JUDGE_ERROR submission
+    const sub = await prisma.submission.create({
+      data: {
+        matchId: match.id,
+        userId: u1.user.id,
+        language: 'PYTHON3',
+        code: '# __MOCK:AC__',
+        verdict: 'JUDGE_ERROR',
+        passed: 0,
+        total: 0,
+        sequenceNumber: 1,
+      },
+    });
+    const rejudgeRes = await admin.agent
+      .post(`/api/admin/submissions/${sub.id}/rejudge`)
+      .expect(200);
+    expect(rejudgeRes.body.data.queued).toBe(true);
+
+    // Audit date-range filter
+    const today = new Date().toISOString().slice(0, 10);
+    const auditRes = await admin.agent
+      .get(`/api/admin/audit-logs?from=${today}&to=${today}`)
+      .expect(200);
+    expect(auditRes.body.data.logs.length).toBeGreaterThanOrEqual(2);
+  });
 });

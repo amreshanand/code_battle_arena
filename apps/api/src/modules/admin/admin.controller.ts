@@ -4,10 +4,12 @@ import {
   adminSubmissionsQuerySchema,
   adminUsersQuerySchema,
   type AdminBulkTestCasesInput,
+  type AdminBulkUserActionInput,
   type AdminCloneProblemInput,
   type AdminCreateProblemInput,
   type AdminCreateTestCaseInput,
   type AdminDryRunInput,
+  type AdminForceDrawInput,
   type AdminUpdateProblemInput,
   type AdminUpdateTestCaseInput,
   type UserRole,
@@ -17,6 +19,7 @@ import { AppError } from '../../utils/errors.js';
 import {
   adminVerifyUserEmail,
   bulkImportAdminTestCases,
+  bulkUserActionAdmin,
   cleanupExpiredTokens,
   cloneAdminProblem,
   createAdminProblem,
@@ -25,6 +28,7 @@ import {
   deleteAdminTestCase,
   dryRunAdminProblem,
   forceCancelAdminMatch,
+  forceDrawAdminMatch,
   getAdminAnalytics,
   getAdminMatchDetail,
   getAdminOverview,
@@ -38,6 +42,7 @@ import {
   listAdminUserSessions,
   listAdminUsers,
   reconcileOverdueMatchesAdmin,
+  rejudgeAdminSubmission,
   revokeAdminUserSessions,
   revokeSingleAdminUserSession,
   sendAdminUserPasswordReset,
@@ -454,6 +459,48 @@ export const reconcileMatchesHandler: RequestHandler = async (
     const adminId = getAdminId(req);
     const result = await reconcileOverdueMatchesAdmin(adminId);
     res.status(200).json({ ok: true, data: { result } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const bulkUserActionHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await bulkUserActionAdmin(
+      adminId,
+      req.body as AdminBulkUserActionInput,
+    );
+    res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const forceDrawMatchHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const { reason } = (req.body ?? {}) as AdminForceDrawInput;
+    const match = await forceDrawAdminMatch(
+      adminId,
+      getParam(req, 'id'),
+      reason,
+    );
+    res.status(200).json({ ok: true, data: { match } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const rejudgeSubmissionHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await rejudgeAdminSubmission(adminId, getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: result });
   } catch (err) {
     next(err);
   }

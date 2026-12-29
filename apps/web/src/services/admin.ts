@@ -55,6 +55,7 @@ export const adminApi = {
       role?: string;
       suspended?: string;
       verified?: string;
+      sort?: string;
     } = {},
   ) => {
     const qs = new URLSearchParams();
@@ -64,12 +65,23 @@ export const adminApi = {
     if (params.role) qs.set('role', params.role);
     if (params.suspended) qs.set('suspended', params.suspended);
     if (params.verified) qs.set('verified', params.verified);
+    if (params.sort) qs.set('sort', params.sort);
     const suffix = qs.toString();
     return apiRequest<{ users: AdminUserDTO[]; pagination: AdminPagination }>(
       suffix ? `/admin/users?${suffix}` : '/admin/users',
       { method: 'GET' },
     );
   },
+
+  bulkUserAction: (input: {
+    userIds: string[];
+    action: 'SUSPEND' | 'UNSUSPEND' | 'REVOKE_SESSIONS';
+    reason?: string;
+  }) =>
+    apiRequest<{ affectedCount: number; skippedIds: string[] }>(
+      '/admin/users/bulk-action',
+      { method: 'POST', body: input },
+    ),
 
   getUser: (userId: string) =>
     apiRequest<{ user: AdminUserDetailDTO }>(
@@ -216,6 +228,18 @@ export const adminApi = {
       { method: 'POST' },
     ),
 
+  forceDrawMatch: (matchId: string, reason?: string) =>
+    apiRequest<{ match: AdminMatchItemDTO }>(
+      `/admin/matches/${encodeURIComponent(matchId)}/force-draw`,
+      { method: 'POST', body: { reason } },
+    ),
+
+  rejudgeSubmission: (submissionId: string) =>
+    apiRequest<{ queued: boolean; submissionId: string }>(
+      `/admin/submissions/${encodeURIComponent(submissionId)}/rejudge`,
+      { method: 'POST' },
+    ),
+
   listSubmissions: (
     params: {
       page?: number;
@@ -255,7 +279,14 @@ export const adminApi = {
   listAuditLogs: (
     params:
       | number
-      | { page?: number; action?: string; targetType?: string; search?: string } = 1,
+      | {
+          page?: number;
+          action?: string;
+          targetType?: string;
+          search?: string;
+          from?: string;
+          to?: string;
+        } = 1,
   ) => {
     const opts = typeof params === 'number' ? { page: params } : params;
     const qs = new URLSearchParams();
@@ -264,6 +295,8 @@ export const adminApi = {
     if (opts.action) qs.set('action', opts.action);
     if (opts.targetType) qs.set('targetType', opts.targetType);
     if (opts.search) qs.set('search', opts.search);
+    if (opts.from) qs.set('from', opts.from);
+    if (opts.to) qs.set('to', opts.to);
     return apiRequest<{ logs: AdminAuditLogDTO[]; pagination: AdminPagination }>(
       `/admin/audit-logs?${qs.toString()}`,
       { method: 'GET' },

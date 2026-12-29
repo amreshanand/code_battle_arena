@@ -142,6 +142,54 @@ export function AdminSubmissionsTab() {
   );
   const [inspectLoading, setInspectLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareData, setCompareData] = useState<
+    [AdminSubmissionInspectDTO, AdminSubmissionInspectDTO] | null
+  >(null);
+  const [rejudgeNotice, setRejudgeNotice] = useState<string | null>(null);
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1]!, id];
+      return [...prev, id];
+    });
+  };
+
+  const handleOpenDiff = async () => {
+    if (compareIds.length !== 2) return;
+    setInspectLoading(true);
+    setError(null);
+    try {
+      const [a, b] = await Promise.all([
+        adminApi.getSubmission(compareIds[0]!),
+        adminApi.getSubmission(compareIds[1]!),
+      ]);
+      setCompareData([a.submission, b.submission]);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : 'Unable to load diff.',
+      );
+    } finally {
+      setInspectLoading(false);
+    }
+  };
+
+  const handleRejudge = async (id: string) => {
+    setInspectLoading(true);
+    setError(null);
+    setRejudgeNotice(null);
+    try {
+      await adminApi.rejudgeSubmission(id);
+      setRejudgeNotice('Submission re-queued for judging.');
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : 'Re-judge failed.',
+      );
+    } finally {
+      setInspectLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -267,6 +315,16 @@ export function AdminSubmissionsTab() {
           type="button"
           size="sm"
           variant="secondary"
+          disabled={compareIds.length !== 2 || inspectLoading}
+          onClick={() => void handleOpenDiff()}
+        >
+          Compare diff ({compareIds.length}/2)
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
           disabled={items.length === 0}
           onClick={() =>
             exportRowsToCsv(
@@ -304,6 +362,15 @@ export function AdminSubmissionsTab() {
           Export CSV
         </Button>
       </div>
+
+      {rejudgeNotice && (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+        >
+          {rejudgeNotice}
+        </div>
+      )}
 
       {error && (
         <div
@@ -371,16 +438,40 @@ export function AdminSubmissionsTab() {
                     {s.executionTime !== null ? `${s.executionTime} ms` : '—'}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={inspectLoading}
-                      onClick={() => void handleInspect(s.id)}
-                    >
-                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Inspect
-                    </Button>
+                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleCompare(s.id)}
+                        className={`rounded border px-1.5 py-1 text-[10px] font-medium transition ${
+                          compareIds.includes(s.id)
+                            ? 'border-accent bg-accent/20 text-accent'
+                            : 'border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {compareIds.includes(s.id) ? 'Selected' : 'Diff'}
+                      </button>
+                      {s.verdict === 'JUDGE_ERROR' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={inspectLoading}
+                          onClick={() => void handleRejudge(s.id)}
+                        >
+                          Re-judge
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={inspectLoading}
+                        onClick={() => void handleInspect(s.id)}
+                      >
+                        <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Inspect
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -479,6 +570,70 @@ export function AdminSubmissionsTab() {
             <pre className="mt-3 max-h-[55vh] overflow-auto rounded border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-slate-200">
               {inspecting.code}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {compareData && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Compare two submissions"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setCompareData(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-5xl overflow-y-auto rounded-lg border border-slate-700 bg-surface p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-white">
+                Side-by-Side Submission Diff
+              </h3>
+              <button
+                type="button"
+                aria-label="Close diff modal"
+                onClick={() => setCompareData(null)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {compareData.map((entry, idx) => {
+                const otherLines = compareData[idx === 0 ? 1 : 0]!.code.split('\n');
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded border border-slate-800 bg-slate-950 p-3"
+                  >
+                    <p className="mb-2 font-mono text-[11px] text-slate-300">
+                      {entry.username} · {entry.language} · {entry.verdict}
+                    </p>
+                    <div className="max-h-[55vh] overflow-auto font-mono text-[11px]">
+                      {entry.code.split('\n').map((line, lineIdx) => {
+                        const differs = otherLines[lineIdx] !== line;
+                        return (
+                          <div
+                            key={lineIdx}
+                            className={`flex gap-2 whitespace-pre px-1 ${
+                              differs
+                                ? 'bg-amber-500/15 text-amber-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            <span className="w-6 shrink-0 select-none text-right text-slate-600">
+                              {lineIdx + 1}
+                            </span>
+                            <span>{line || ' '}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

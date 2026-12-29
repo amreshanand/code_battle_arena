@@ -228,6 +228,7 @@ export function AdminProblemToolsPanel({
   const [showBulk, setShowBulk] = useState(false);
   const [bulkJson, setBulkJson] = useState('');
   const [showDryRun, setShowDryRun] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [dryLang, setDryLang] = useState<Language>('PYTHON3');
   const [dryCode, setDryCode] = useState(problem.starterCode.PYTHON3 || '');
   const [dryResult, setDryResult] = useState<AdminDryRunResultDTO | null>(null);
@@ -368,10 +369,23 @@ export function AdminProblemToolsPanel({
           onClick={() => {
             setShowDryRun((v) => !v);
             setShowBulk(false);
+            setShowPreview(false);
           }}
         >
           <Play className="h-3.5 w-3.5" aria-hidden="true" />
           Dry run solution
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setShowPreview((v) => !v);
+            setShowBulk(false);
+            setShowDryRun(false);
+          }}
+        >
+          {showPreview ? 'Hide preview' : 'Preview statement'}
         </Button>
       </div>
 
@@ -403,6 +417,37 @@ export function AdminProblemToolsPanel({
           >
             Import test cases
           </Button>
+        </div>
+      )}
+
+      {showPreview && (
+        <div className="space-y-2 border-t border-slate-800 pt-3 text-xs text-slate-300">
+          <p className="font-semibold text-white">Student View Preview</p>
+          <p className="whitespace-pre-wrap rounded border border-slate-800 bg-slate-900/60 p-2.5">
+            {problem.statement}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <p className="font-mono text-[10px] uppercase text-slate-500">
+                Input Format
+              </p>
+              <p className="mt-0.5 text-slate-300">{problem.inputFormat}</p>
+            </div>
+            <div>
+              <p className="font-mono text-[10px] uppercase text-slate-500">
+                Output Format
+              </p>
+              <p className="mt-0.5 text-slate-300">{problem.outputFormat}</p>
+            </div>
+          </div>
+          <div>
+            <p className="font-mono text-[10px] uppercase text-slate-500">
+              Constraints
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-slate-300">
+              {problem.constraints}
+            </p>
+          </div>
         </div>
       )}
 
