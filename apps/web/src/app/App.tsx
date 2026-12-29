@@ -20,6 +20,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { ResetPasswordPage } from '../pages/ResetPasswordPage';
 import { SignupPage } from '../pages/SignupPage';
+import { VerifyEmailPage } from '../pages/VerifyEmailPage';
 import { WaitingRoomPage } from '../pages/WaitingRoomPage';
 
 const LazyBattlePage = lazy(() =>
@@ -63,6 +64,7 @@ export function AppRoutes() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
 
       <Route element={<PublicOnlyRoute />}>
         <Route path="/login" element={<LoginPage />} />

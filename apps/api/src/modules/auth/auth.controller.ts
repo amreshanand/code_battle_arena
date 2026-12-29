@@ -5,6 +5,7 @@ import type {
   LoginInput,
   ResetPasswordInput,
   SignupInput,
+  VerifyEmailInput,
 } from '@code-battle-arena/shared';
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../utils/errors.js';
@@ -21,8 +22,10 @@ import {
   logoutUser,
   refreshAuthSession,
   requestPasswordReset,
+  resendVerificationEmail,
   resetPassword,
   signupUser,
+  verifyEmailToken,
 } from './auth.service.js';
 
 function extractSessionMeta(req: Request) {
@@ -159,6 +162,47 @@ export const resetPasswordHandler: RequestHandler = async (req, res, next) => {
 
     // Do not auto-login; ensure any existing browser cookies are cleared.
     clearAuthCookies(res);
+
+    const body: ApiResponse<{ message: string }> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const verifyEmailHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const input = req.body as VerifyEmailInput;
+    const result = await verifyEmailToken(input);
+
+    const body: ApiResponse<{ message: string; alreadyVerified: boolean }> = {
+      ok: true,
+      data: result,
+    };
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resendVerificationHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    if (!req.user) {
+      next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
+      return;
+    }
+
+    const result = await resendVerificationEmail(
+      req.user.id,
+      extractSessionMeta(req),
+    );
 
     const body: ApiResponse<{ message: string }> = {
       ok: true,

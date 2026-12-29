@@ -39,6 +39,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
         email: true,
         role: true,
         isSuspended: true,
+        emailVerifiedAt: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -62,6 +63,9 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       email: user.email,
       role: user.role,
       isSuspended: user.isSuspended,
+      emailVerifiedAt: user.emailVerifiedAt
+        ? user.emailVerifiedAt.toISOString()
+        : null,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     };

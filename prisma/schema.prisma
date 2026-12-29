@@ -80,14 +80,16 @@ model User {
   email        String   @unique @db.VarChar(255)
   passwordHash String
   role         UserRole @default(USER)
-  isSuspended  Boolean  @default(false)
-  rating       Int      @default(1200) // Dormant: reserved for Version 2
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isSuspended     Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  rating          Int       @default(1200) // Dormant: reserved for Version 2
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  refreshSessions     RefreshSession[]
-  passwordResetTokens PasswordResetToken[]
-  hostedMatches       Match[]              @relation("MatchHost")
+  refreshSessions         RefreshSession[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  hostedMatches           Match[]                  @relation("MatchHost")
   wonMatches      Match[]          @relation("MatchWinner")
   matchPlayers    MatchPlayer[]
   submissions     Submission[]
@@ -264,6 +266,21 @@ model RefreshSession {
 }
 
 model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  ipAddress String?   @db.VarChar(64)
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
   id        String    @id @default(cuid())
   userId    String
   tokenHash String    @unique @db.VarChar(64)

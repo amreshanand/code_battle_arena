@@ -4,6 +4,7 @@ import type {
   LoginInput,
   ResetPasswordInput,
   SignupInput,
+  VerifyEmailInput,
 } from '@code-battle-arena/shared';
 import { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
@@ -37,6 +38,7 @@ function toAuthUserDTO(user: {
   email: string;
   role: 'USER' | 'ADMIN';
   isSuspended: boolean;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): AuthUserDTO {
@@ -46,6 +48,9 @@ function toAuthUserDTO(user: {
     email: user.email,
     role: user.role,
     isSuspended: user.isSuspended,
+    emailVerifiedAt: user.emailVerifiedAt
+      ? user.emailVerifiedAt.toISOString()
+      : null,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
@@ -118,6 +123,7 @@ export async function signupUser(
           email: true,
           role: true,
           isSuspended: true,
+          emailVerifiedAt: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -174,6 +180,7 @@ export async function loginUser(
       passwordHash: true,
       role: true,
       isSuspended: true,
+      emailVerifiedAt: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -244,6 +251,7 @@ export async function refreshAuthSession(
           email: true,
           role: true,
           isSuspended: true,
+          emailVerifiedAt: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -609,5 +617,217 @@ export async function resetPassword(
   return {
     message:
       'Your password has been reset successfully. Please sign in with your new password.',
+  };
+}
+
+export const RESEND_VERIFICATION_GENERIC_MESSAGE =
+  'If your email needs verification, a verification link has been sent.';
+
+export async function resendVerificationEmail(
+  userId: string,
+  meta: SessionMeta,
+): Promise<{ message: string }> {
+  const emailProvider = getEmailProvider();
+  if (emailProvider.name === 'unconfigured') {
+    throw new AppError(
+      503,
+      'EMAIL_NOT_CONFIGURED',
+      'Email delivery is not configured. Please contact an administrator.',
+    );
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      isSuspended: true,
+      emailVerifiedAt: true,
+    },
+  });
+
+  if (!user || user.isSuspended || user.emailVerifiedAt !== null) {
+    return { message: RESEND_VERIFICATION_GENERIC_MESSAGE };
+  }
+
+  const rawToken = generateRefreshToken();
+  const tokenHash = hashRefreshToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(
+    now.getTime() + env.EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000,
+  );
+  const ipAddress = meta.ipAddress ? meta.ipAddress.slice(0, 64) : null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.emailVerificationToken.updateMany({
+      where: {
+        userId: user.id,
+        usedAt: null,
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    await tx.emailVerificationToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+        ipAddress,
+      },
+    });
+  });
+
+  const verifyUrl = `${env.appBaseUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+  try {
+    await emailProvider.sendVerificationEmail({
+      to: user.email,
+      username: user.username,
+      verifyUrl,
+      expiresInHours: env.EMAIL_VERIFICATION_TTL_HOURS,
+    });
+  } catch (err) {
+    await prisma.emailVerificationToken
+      .deleteMany({ where: { tokenHash } })
+      .catch(() => undefined);
+
+    logger.error(
+      {
+        userId: user.id,
+        emailProvider: emailProvider.name,
+        errName: err instanceof Error ? err.name : 'UnknownError',
+      },
+      'Failed to dispatch verification email',
+    );
+
+    if (err instanceof AppError) {
+      throw err;
+    }
+    throw new AppError(
+      503,
+      'EMAIL_DELIVERY_FAILED',
+      'Unable to send verification email right now. Please try again later.',
+    );
+  }
+
+  logger.info({ userId: user.id }, 'Verification email dispatched');
+  return { message: RESEND_VERIFICATION_GENERIC_MESSAGE };
+}
+
+export async function verifyEmailToken(
+  input: VerifyEmailInput,
+): Promise<{ message: string; alreadyVerified: boolean }> {
+  const tokenHash = hashRefreshToken(input.token);
+  const now = new Date();
+
+  const result = await prisma.$transaction(async (tx) => {
+    const existing = await tx.emailVerificationToken.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        usedAt: true,
+        user: {
+          select: {
+            emailVerifiedAt: true,
+            isSuspended: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new AppError(
+        400,
+        'INVALID_VERIFICATION_TOKEN',
+        'This verification link is invalid or has expired.',
+      );
+    }
+
+    if (existing.user.isSuspended) {
+      throw new AppError(
+        403,
+        'ACCOUNT_SUSPENDED',
+        'This account has been suspended by an administrator',
+      );
+    }
+
+    if (existing.user.emailVerifiedAt !== null) {
+      // Idempotent: if already verified and this token is still unused, consume it.
+      if (existing.usedAt === null) {
+        await tx.emailVerificationToken.updateMany({
+          where: { id: existing.id, usedAt: null },
+          data: { usedAt: now },
+        });
+      }
+      return { userId: existing.userId, alreadyVerified: true };
+    }
+
+    if (existing.usedAt !== null) {
+      throw new AppError(
+        400,
+        'VERIFICATION_TOKEN_USED',
+        'This verification link has already been used.',
+      );
+    }
+
+    if (existing.expiresAt.getTime() <= now.getTime()) {
+      throw new AppError(
+        400,
+        'VERIFICATION_TOKEN_EXPIRED',
+        'This verification link has expired. Please request a new one.',
+      );
+    }
+
+    const consumed = await tx.emailVerificationToken.updateMany({
+      where: {
+        id: existing.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    if (consumed.count !== 1) {
+      throw new AppError(
+        400,
+        'VERIFICATION_TOKEN_USED',
+        'This verification link has already been used.',
+      );
+    }
+
+    await tx.emailVerificationToken.updateMany({
+      where: {
+        userId: existing.userId,
+        usedAt: null,
+      },
+      data: {
+        usedAt: now,
+      },
+    });
+
+    await tx.user.update({
+      where: { id: existing.userId },
+      data: { emailVerifiedAt: now },
+    });
+
+    return { userId: existing.userId, alreadyVerified: false };
+  });
+
+  if (!result.alreadyVerified) {
+    logger.info({ userId: result.userId }, 'Email address verified');
+  }
+
+  return {
+    alreadyVerified: result.alreadyVerified,
+    message: result.alreadyVerified
+      ? 'Your email address is already verified.'
+      : 'Your email address has been verified.',
   };
 }

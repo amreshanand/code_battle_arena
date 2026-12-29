@@ -32,6 +32,7 @@ export interface AuthUserDTO {
   email: string;
   role?: UserRole;
   isSuspended?: boolean;
+  emailVerifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

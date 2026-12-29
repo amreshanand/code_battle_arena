@@ -56,6 +56,12 @@ export const envSchema = z
       .min(1000)
       .default(900_000),
     RATE_LIMIT_PASSWORD_RESET_MAX: z.coerce.number().int().min(1).default(5),
+    RATE_LIMIT_EMAIL_VERIFY_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(900_000),
+    RATE_LIMIT_EMAIL_VERIFY_MAX: z.coerce.number().int().min(1).default(5),
     EMAIL_PROVIDER: z.enum(['console', 'test', 'unconfigured']).optional(),
     APP_BASE_URL: z.string().url().default('http://localhost:5173'),
     PASSWORD_RESET_TTL_MINUTES: z.coerce
@@ -64,6 +70,12 @@ export const envSchema = z
       .min(5)
       .max(1440)
       .default(30),
+    EMAIL_VERIFICATION_TTL_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(168)
+      .default(24),
     RATE_LIMIT_ROOM_WINDOW_MS: z.coerce
       .number()
       .int()

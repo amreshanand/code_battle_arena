@@ -13,6 +13,14 @@ import { hashRefreshToken } from '../utils/tokens.js';
 
 const app = createApp();
 
+function getResetUrlAt(index: number): string {
+  const entry = getCapturedEmails()[index];
+  if (!entry || entry.type !== 'password_reset') {
+    throw new Error(`Expected password_reset email at index ${index}`);
+  }
+  return entry.payload.resetUrl;
+}
+
 function extractTokenFromResetUrl(resetUrl: string): string {
   const url = new URL(resetUrl);
   const token = url.searchParams.get('token');
@@ -62,9 +70,7 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
     expect(existingRes.body.ok).toBe(true);
     expect(getCapturedEmails()).toHaveLength(1);
 
-    const rawToken = extractTokenFromResetUrl(
-      getCapturedEmails()[0]!.payload.resetUrl,
-    );
+    const rawToken = extractTokenFromResetUrl(getResetUrlAt(0));
     expect(JSON.stringify(existingRes.body)).not.toContain(rawToken);
 
     const stored = await prisma.passwordResetToken.findMany({
@@ -83,17 +89,13 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
       .post('/api/auth/forgot-password')
       .send({ email: 'multi@example.com' })
       .expect(200);
-    const firstToken = extractTokenFromResetUrl(
-      getCapturedEmails()[0]!.payload.resetUrl,
-    );
+    const firstToken = extractTokenFromResetUrl(getResetUrlAt(0));
 
     await request(app)
       .post('/api/auth/forgot-password')
       .send({ email: 'multi@example.com' })
       .expect(200);
-    const secondToken = extractTokenFromResetUrl(
-      getCapturedEmails()[1]!.payload.resetUrl,
-    );
+    const secondToken = extractTokenFromResetUrl(getResetUrlAt(1));
 
     expect(secondToken).not.toBe(firstToken);
 
@@ -116,9 +118,7 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
       .post('/api/auth/forgot-password')
       .send({ email: bob.user.email })
       .expect(200);
-    const rawToken = extractTokenFromResetUrl(
-      getCapturedEmails()[0]!.payload.resetUrl,
-    );
+    const rawToken = extractTokenFromResetUrl(getResetUrlAt(0));
 
     await prisma.passwordResetToken.updateMany({
       where: { userId: bob.user.id },
@@ -152,9 +152,7 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
       .post('/api/auth/forgot-password')
       .send({ email: 'flow@example.com' })
       .expect(200);
-    const rawToken = extractTokenFromResetUrl(
-      getCapturedEmails()[0]!.payload.resetUrl,
-    );
+    const rawToken = extractTokenFromResetUrl(getResetUrlAt(0));
 
     const resetRes = await request(app)
       .post('/api/auth/reset-password')
@@ -202,9 +200,7 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
       .post('/api/auth/forgot-password')
       .send({ email: 'race@example.com' })
       .expect(200);
-    const rawToken = extractTokenFromResetUrl(
-      getCapturedEmails()[0]!.payload.resetUrl,
-    );
+    const rawToken = extractTokenFromResetUrl(getResetUrlAt(0));
 
     const results = await Promise.all([
       request(app)
@@ -244,6 +240,9 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
       async sendPasswordResetEmail() {
         throw new AppError(503, 'EMAIL_NOT_CONFIGURED', 'Email delivery is not configured');
       },
+      async sendVerificationEmail() {
+        throw new AppError(503, 'EMAIL_NOT_CONFIGURED', 'Email delivery is not configured');
+      },
     });
 
     const res = await request(app)
@@ -258,6 +257,9 @@ describe('Milestone C3.1 — Forgot & Reset Password API', () => {
     setEmailProviderForTests({
       name: 'failing_mock',
       async sendPasswordResetEmail() {
+        throw new Error('SMTP connection refused');
+      },
+      async sendVerificationEmail() {
         throw new Error('SMTP connection refused');
       },
     });

@@ -4,9 +4,12 @@ import type {
   ThemeMode,
 } from '@code-battle-arena/shared';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Code2,
   Eye,
+  Mail,
   Monitor,
   Moon,
   RotateCcw,
@@ -15,13 +18,15 @@ import {
   User as UserIcon,
   Volume2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useAuth } from '../features/auth/AuthContext';
 import { usePreferences } from '../features/preferences/usePreferences';
+import { ApiClientError } from '../services/api';
+import { authApi } from '../services/auth';
 
 const THEME_OPTIONS: {
   value: ThemeMode;
@@ -103,6 +108,42 @@ export function SettingsPage() {
     playSound,
   } = usePreferences();
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendCooldown]);
+
+  const isEmailVerified = Boolean(user?.emailVerifiedAt);
+
+  const handleResendVerification = async () => {
+    if (resendLoading || resendCooldown > 0) return;
+    setResendLoading(true);
+    setResendStatus(null);
+    setResendError(null);
+    try {
+      const res = await authApi.resendVerification();
+      setResendStatus(res.message);
+      setResendCooldown(60);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setResendError(err.message);
+      } else {
+        setResendError('Unable to send verification email right now.');
+      }
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
   const handleResetConfirm = async () => {
     setConfirmResetOpen(false);
@@ -428,7 +469,22 @@ export function SettingsPage() {
                   <p className="font-medium text-slate-100">
                     {user?.username ?? '—'}
                   </p>
-                  <p className="text-xs text-slate-400">{user?.email ?? '—'}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-slate-400">
+                      {user?.email ?? '—'}
+                    </p>
+                    {isEmailVerified ? (
+                      <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Verified
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
+                        <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                        Unverified
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <Link to="/profile">
                   <Button variant="secondary" size="sm">
@@ -436,6 +492,45 @@ export function SettingsPage() {
                   </Button>
                 </Link>
               </div>
+
+              {!isEmailVerified && (
+                <div className="mt-4 rounded-md border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <Mail
+                        className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                        aria-hidden="true"
+                      />
+                      <p>
+                        Your email address is not verified yet. You can continue
+                        using all features normally.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      isLoading={resendLoading}
+                      disabled={resendLoading || resendCooldown > 0}
+                      onClick={() => void handleResendVerification()}
+                    >
+                      {resendCooldown > 0
+                        ? `Resend in ${resendCooldown}s`
+                        : 'Resend verification email'}
+                    </Button>
+                  </div>
+                  {resendStatus && (
+                    <p role="status" className="mt-2 text-emerald-400">
+                      {resendStatus}
+                    </p>
+                  )}
+                  {resendError && (
+                    <p role="alert" className="mt-2 text-red-400">
+                      {resendError}
+                    </p>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* Reset defaults */}

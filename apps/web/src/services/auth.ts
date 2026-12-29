@@ -4,6 +4,7 @@ import type {
   LoginInput,
   ResetPasswordInput,
   SignupInput,
+  VerifyEmailInput,
 } from '@code-battle-arena/shared';
 import { apiRequest } from './api';
 
@@ -40,6 +41,21 @@ export const authApi = {
       method: 'POST',
       body: input,
       skipAuthRefresh: true,
+    }),
+
+  verifyEmail: (input: VerifyEmailInput) =>
+    apiRequest<{ message: string; alreadyVerified: boolean }>(
+      '/auth/verify-email',
+      {
+        method: 'POST',
+        body: input,
+        skipAuthRefresh: true,
+      },
+    ),
+
+  resendVerification: () =>
+    apiRequest<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
     }),
 
   me: () =>
