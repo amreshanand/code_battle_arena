@@ -252,6 +252,11 @@ export interface AdminOverviewDTO {
     total: number;
     admins: number;
     suspended: number;
+    verified?: number;
+    unverified?: number;
+  };
+  sessions?: {
+    active: number;
   };
   problems: {
     total: number;
@@ -271,6 +276,17 @@ export interface AdminOverviewDTO {
     total: number;
     accepted: number;
   };
+  runtime?: {
+    nodeEnv: string;
+    database: 'connected' | 'disconnected';
+    judgeProvider: 'mock' | 'judge0';
+    emailProvider: string;
+    matchDurationMinutes: number;
+    countdownSeconds: number;
+    disconnectGraceSeconds: number;
+    rateLimitAuthMax: number;
+    rateLimitJudgeMax: number;
+  };
 }
 
 export interface AdminUserDTO {
@@ -279,9 +295,64 @@ export interface AdminUserDTO {
   email: string;
   role: UserRole;
   isSuspended: boolean;
+  emailVerifiedAt?: string | null;
+  activeSessionCount?: number;
   createdAt: string;
   matchCount: number;
   submissionCount: number;
+}
+
+export interface AdminUserDetailDTO extends AdminUserDTO {
+  updatedAt: string;
+  recentMatches: Array<{
+    id: string;
+    roomCode: string;
+    status: MatchStatus;
+    endReason: string | null;
+    problemTitle: string | null;
+    isWinner: boolean;
+    createdAt: string;
+  }>;
+  recentSubmissions: Array<{
+    id: string;
+    matchId: string;
+    problemTitle: string | null;
+    language: Language;
+    verdict: Verdict;
+    passed: number;
+    total: number;
+    executionTime: number | null;
+    receivedAt: string;
+  }>;
+}
+
+export interface AdminSubmissionListItemDTO {
+  id: string;
+  matchId: string;
+  roomCode: string;
+  problemTitle: string | null;
+  userId: string;
+  username: string;
+  language: Language;
+  verdict: Verdict;
+  passed: number;
+  total: number;
+  sequenceNumber: number;
+  executionTime: number | null;
+  memoryUsed: number | null;
+  receivedAt: string;
+  judgedAt: string | null;
+}
+
+export interface AdminSubmissionInspectDTO extends AdminSubmissionListItemDTO {
+  code: string;
+  errorMessage: string | null;
+}
+
+export interface AdminTokenCleanupResultDTO {
+  revokedOrExpiredRefreshSessions: number;
+  expiredOrUsedPasswordResetTokens: number;
+  expiredOrUsedEmailVerificationTokens: number;
 }
 
 export interface AdminTestCaseDTO {

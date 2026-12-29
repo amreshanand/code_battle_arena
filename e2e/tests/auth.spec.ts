@@ -24,7 +24,8 @@ test.describe('Phase 1 Browser Audit: Auth & Responsive Layouts', () => {
 
   test('redirects unauthenticated /dashboard to /login, then completes signup, logout, and login', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    const isMobile = testInfo.project.name.includes('mobile');
     const suffix = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const username = `e2e_${suffix}`;
     const email = `e2e_${suffix}@example.com`;
@@ -65,10 +66,19 @@ test.describe('Phase 1 Browser Audit: Auth & Responsive Layouts', () => {
     ).toBeVisible();
 
     // 5. Sign out returns to landing and /dashboard redirects again
-    await Promise.all([
-      page.waitForResponse((res) => res.url().includes('/auth/logout')),
-      page.getByRole('button', { name: /sign out/i }).click(),
-    ]);
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Open navigation menu' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Navigation menu' });
+      await Promise.all([
+        page.waitForResponse((res) => res.url().includes('/auth/logout')),
+        drawer.getByRole('button', { name: /sign out/i }).click(),
+      ]);
+    } else {
+      await Promise.all([
+        page.waitForResponse((res) => res.url().includes('/auth/logout')),
+        page.getByRole('button', { name: /sign out/i }).click(),
+      ]);
+    }
     await expect(page).toHaveURL(/\/$/);
 
     await page.goto('/dashboard');

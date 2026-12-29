@@ -12,21 +12,27 @@ import { requireAdmin, requireAuth } from '../../middleware/auth.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import {
   cancelMatchHandler,
+  cleanupTokensHandler,
   createProblemHandler,
   createTestCaseHandler,
   deleteProblemHandler,
   deleteTestCaseHandler,
-  getOverviewHandler,
   getMatchDetailHandler,
+  getOverviewHandler,
   getProblemHandler,
+  getSubmissionHandler,
+  getUserDetailHandler,
   listAuditLogsHandler,
   listMatchesHandler,
   listProblemsHandler,
+  listSubmissionsHandler,
   listUsersHandler,
+  revokeUserSessionsHandler,
   updateProblemHandler,
   updateTestCaseHandler,
   updateUserRoleHandler,
   updateUserSuspensionHandler,
+  verifyUserEmailHandler,
 } from './admin.controller.js';
 
 export const adminRouter = Router();
@@ -36,6 +42,21 @@ adminRouter.use(requireAuth, requireAdmin);
 adminRouter.get('/overview', getOverviewHandler);
 
 adminRouter.get('/users', listUsersHandler);
+adminRouter.get(
+  '/users/:id',
+  validateParams(adminIdParamSchema),
+  getUserDetailHandler,
+);
+adminRouter.post(
+  '/users/:id/revoke-sessions',
+  validateParams(adminIdParamSchema),
+  revokeUserSessionsHandler,
+);
+adminRouter.post(
+  '/users/:id/verify-email',
+  validateParams(adminIdParamSchema),
+  verifyUserEmailHandler,
+);
 adminRouter.patch(
   '/users/:id/role',
   validateParams(adminIdParamSchema),
@@ -101,5 +122,14 @@ adminRouter.post(
   validateParams(adminIdParamSchema),
   cancelMatchHandler,
 );
+
+adminRouter.get('/submissions', listSubmissionsHandler);
+adminRouter.get(
+  '/submissions/:id',
+  validateParams(adminIdParamSchema),
+  getSubmissionHandler,
+);
+
+adminRouter.post('/maintenance/cleanup-tokens', cleanupTokensHandler);
 
 adminRouter.get('/audit-logs', listAuditLogsHandler);

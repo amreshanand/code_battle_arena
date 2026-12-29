@@ -6,6 +6,7 @@ import type {
   AdminProblemDetailDTO,
   AdminProblemListItemDTO,
   AdminTestCaseDTO,
+  AdminUserDetailDTO,
   AdminUserDTO,
   Difficulty,
 } from '@code-battle-arena/shared';
@@ -13,7 +14,12 @@ import {
   Activity,
   Ban,
   BookOpen,
+  CheckCircle2,
   ClipboardList,
+  Code2,
+  Download,
+  Eye,
+  LogOut,
   Pencil,
   Plus,
   Shield,
@@ -22,6 +28,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import {
+  AdminRuntimeCard,
+  AdminSubmissionsTab,
+  AdminUserDetailModal,
+} from '../components/admin/AdminExtrasPanels';
+import { exportRowsToCsv } from '../utils/exportCsv';
 import { Navbar } from '../components/Navbar';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -30,7 +42,13 @@ import { DifficultyBadge, VerdictBadge } from '../features/battle/VerdictBadge';
 import { adminApi } from '../services/admin';
 import { ApiClientError } from '../services/api';
 
-type AdminTab = 'overview' | 'problems' | 'users' | 'matches' | 'audit';
+type AdminTab =
+  | 'overview'
+  | 'problems'
+  | 'users'
+  | 'matches'
+  | 'submissions'
+  | 'audit';
 
 export function AdminPage() {
   const { user: currentAdmin } = useAuth();
@@ -44,11 +62,21 @@ export function AdminPage() {
     useState<AdminProblemDetailDTO | null>(null);
   const [users, setUsers] = useState<AdminUserDTO[]>([]);
   const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('');
+  const [userStatusFilter, setUserStatusFilter] = useState('');
+  const [userVerifiedFilter, setUserVerifiedFilter] = useState('');
+  const [inspectedUser, setInspectedUser] =
+    useState<AdminUserDetailDTO | null>(null);
+  const [userActionBusy, setUserActionBusy] = useState(false);
   const [matches, setMatches] = useState<AdminMatchItemDTO[]>([]);
   const [selectedMatch, setSelectedMatch] =
     useState<AdminMatchDetailDTO | null>(null);
   const [matchStatus, setMatchStatus] = useState('');
   const [logs, setLogs] = useState<AdminAuditLogDTO[]>([]);
+  const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [cleanupLoading, setCleanupLoading] = useState(false);
+  const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
 
   // Create / edit problem form state
   const [showCreateProblem, setShowCreateProblem] = useState(false);
@@ -102,6 +130,9 @@ export function AdminPage() {
         } else if (active === 'users') {
           const res = await adminApi.listUsers({
             search: userSearch.trim() || undefined,
+            role: userRoleFilter || undefined,
+            suspended: userStatusFilter || undefined,
+            verified: userVerifiedFilter || undefined,
           });
           setUsers(res.users);
         } else if (active === 'matches') {
@@ -110,14 +141,26 @@ export function AdminPage() {
           });
           setMatches(res.matches);
         } else if (active === 'audit') {
-          const res = await adminApi.listAuditLogs(1);
+          const res = await adminApi.listAuditLogs({
+            page: 1,
+            action: auditActionFilter || undefined,
+            search: auditSearch.trim() || undefined,
+          });
           setLogs(res.logs);
         }
       } catch (err) {
         flashError(err);
       }
     },
-    [userSearch, matchStatus],
+    [
+      userSearch,
+      userRoleFilter,
+      userStatusFilter,
+      userVerifiedFilter,
+      matchStatus,
+      auditActionFilter,
+      auditSearch,
+    ],
   );
 
   useEffect(() => {
@@ -354,11 +397,82 @@ export function AdminPage() {
     }
   };
 
+  const handleInspectUser = async (userId: string) => {
+    setError(null);
+    try {
+      const { user } = await adminApi.getUser(userId);
+      setInspectedUser(user);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const handleRevokeSessions = async (userId: string) => {
+    setUserActionBusy(true);
+    setError(null);
+    try {
+      const res = await adminApi.revokeUserSessions(userId);
+      setNotice(
+        `Revoked ${res.revokedCount} active session(s) and disconnected sockets.`,
+      );
+      if (inspectedUser && inspectedUser.id === userId) {
+        const { user } = await adminApi.getUser(userId);
+        setInspectedUser(user);
+      }
+      await loadTab('users');
+    } catch (err) {
+      flashError(err);
+    } finally {
+      setUserActionBusy(false);
+    }
+  };
+
+  const handleVerifyUserEmail = async (userId: string) => {
+    setUserActionBusy(true);
+    setError(null);
+    try {
+      await adminApi.verifyUserEmail(userId);
+      setNotice('User email marked as verified.');
+      if (inspectedUser && inspectedUser.id === userId) {
+        const { user } = await adminApi.getUser(userId);
+        setInspectedUser(user);
+      }
+      await loadTab('users');
+    } catch (err) {
+      flashError(err);
+    } finally {
+      setUserActionBusy(false);
+    }
+  };
+
+  const handleCleanupTokens = () => {
+    setConfirmState({
+      title: 'Clean expired and revoked tokens?',
+      description:
+        'Removes expired/revoked refresh sessions and expired/used password reset and email verification tokens. Active user sessions are unaffected.',
+      confirmLabel: 'Run cleanup',
+      action: async () => {
+        setCleanupLoading(true);
+        setCleanupMessage(null);
+        try {
+          const { result } = await adminApi.cleanupTokens();
+          setCleanupMessage(
+            `Removed ${result.revokedOrExpiredRefreshSessions} refresh sessions, ${result.expiredOrUsedPasswordResetTokens} reset tokens, and ${result.expiredOrUsedEmailVerificationTokens} verification tokens.`,
+          );
+          await loadTab('overview');
+        } finally {
+          setCleanupLoading(false);
+        }
+      },
+    });
+  };
+
   const tabs: Array<{ id: AdminTab; label: string; Icon: typeof Shield }> = [
     { id: 'overview', label: 'Overview', Icon: Activity },
     { id: 'problems', label: 'Problems', Icon: BookOpen },
     { id: 'users', label: 'Users', Icon: Users },
     { id: 'matches', label: 'Matches', Icon: Shield },
+    { id: 'submissions', label: 'Submissions', Icon: Code2 },
     { id: 'audit', label: 'Audit Log', Icon: ClipboardList },
   ];
 
@@ -423,48 +537,57 @@ export function AdminPage() {
 
         {/* OVERVIEW */}
         {tab === 'overview' && overview && (
-          <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-lg border border-border-subtle bg-surface p-4">
-              <p className="text-xs text-slate-400">Total Users</p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-white">
-                {overview.users.total}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {overview.users.admins} admin · {overview.users.suspended}{' '}
-                suspended
-              </p>
+          <div className="mt-6 space-y-6">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="rounded-lg border border-border-subtle bg-surface p-4">
+                <p className="text-xs text-slate-400">Total Users</p>
+                <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                  {overview.users.total}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {overview.users.admins} admin · {overview.users.suspended}{' '}
+                  suspended
+                </p>
+              </div>
+              <div className="rounded-lg border border-border-subtle bg-surface p-4">
+                <p className="text-xs text-slate-400">Problems</p>
+                <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                  {overview.problems.total}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {overview.problems.testCases} tests (
+                  {overview.problems.hiddenTestCases} hidden)
+                </p>
+              </div>
+              <div className="rounded-lg border border-border-subtle bg-surface p-4">
+                <p className="text-xs text-slate-400">Active Matches</p>
+                <p className="mt-2 font-mono text-2xl font-semibold text-accent">
+                  {overview.matches.waiting +
+                    overview.matches.countdown +
+                    overview.matches.live}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {overview.matches.finished} finished ·{' '}
+                  {overview.matches.total} total
+                </p>
+              </div>
+              <div className="rounded-lg border border-border-subtle bg-surface p-4">
+                <p className="text-xs text-slate-400">Submissions</p>
+                <p className="mt-2 font-mono text-2xl font-semibold text-white">
+                  {overview.submissions.total}
+                </p>
+                <p className="mt-1 text-xs text-emerald-300">
+                  {overview.submissions.accepted} accepted
+                </p>
+              </div>
             </div>
-            <div className="rounded-lg border border-border-subtle bg-surface p-4">
-              <p className="text-xs text-slate-400">Problems</p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-white">
-                {overview.problems.total}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {overview.problems.testCases} tests (
-                {overview.problems.hiddenTestCases} hidden)
-              </p>
-            </div>
-            <div className="rounded-lg border border-border-subtle bg-surface p-4">
-              <p className="text-xs text-slate-400">Active Matches</p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-accent">
-                {overview.matches.waiting +
-                  overview.matches.countdown +
-                  overview.matches.live}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {overview.matches.finished} finished · {overview.matches.total}{' '}
-                total
-              </p>
-            </div>
-            <div className="rounded-lg border border-border-subtle bg-surface p-4">
-              <p className="text-xs text-slate-400">Submissions</p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-white">
-                {overview.submissions.total}
-              </p>
-              <p className="mt-1 text-xs text-emerald-300">
-                {overview.submissions.accepted} accepted
-              </p>
-            </div>
+
+            <AdminRuntimeCard
+              overview={overview}
+              onCleanupTokens={handleCleanupTokens}
+              cleanupLoading={cleanupLoading}
+              cleanupMessage={cleanupMessage}
+            />
           </div>
         )}
 
@@ -792,14 +915,44 @@ export function AdminPage() {
         {/* USERS */}
         {tab === 'users' && (
           <div className="mt-6 space-y-4">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 placeholder="Search username or email..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                className="w-full rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white sm:w-72"
+                className="w-full rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white sm:w-64"
               />
+              <select
+                aria-label="Filter users by role"
+                value={userRoleFilter}
+                onChange={(e) => setUserRoleFilter(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">All roles</option>
+                <option value="USER">USER</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+              <select
+                aria-label="Filter users by status"
+                value={userStatusFilter}
+                onChange={(e) => setUserStatusFilter(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">All status</option>
+                <option value="false">Active</option>
+                <option value="true">Suspended</option>
+              </select>
+              <select
+                aria-label="Filter users by verification"
+                value={userVerifiedFilter}
+                onChange={(e) => setUserVerifiedFilter(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">All verification</option>
+                <option value="true">Verified</option>
+                <option value="false">Unverified</option>
+              </select>
               <Button
                 type="button"
                 variant="secondary"
@@ -808,59 +961,133 @@ export function AdminPage() {
               >
                 Search
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={users.length === 0}
+                onClick={() =>
+                  exportRowsToCsv(
+                    'admin-users.csv',
+                    [
+                      'ID',
+                      'Username',
+                      'Email',
+                      'Role',
+                      'Suspended',
+                      'Verified',
+                      'ActiveSessions',
+                      'Matches',
+                      'Submissions',
+                      'CreatedAt',
+                    ],
+                    users.map((u) => [
+                      u.id,
+                      u.username,
+                      u.email,
+                      u.role,
+                      u.isSuspended,
+                      Boolean(u.emailVerifiedAt),
+                      u.activeSessionCount ?? 0,
+                      u.matchCount,
+                      u.submissionCount,
+                      u.createdAt,
+                    ]),
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Export CSV
+              </Button>
             </div>
 
             <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-              {users.map((u) => {
-                const isSelf = u.id === currentAdmin?.id;
-                return (
-                  <div
-                    key={u.id}
-                    className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-medium text-white">
-                          {u.username}
-                        </span>
-                        <span className="rounded border border-border-strong bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                          {u.role}
-                        </span>
-                        {u.isSuspended && (
-                          <span className="rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 font-mono text-[10px] text-red-300">
-                            SUSPENDED
+              {users.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-slate-400">
+                  No users match the current filters.
+                </p>
+              ) : (
+                users.map((u) => {
+                  const isSelf = u.id === currentAdmin?.id;
+                  return (
+                    <div
+                      key={u.id}
+                      className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-medium text-white">
+                            {u.username}
                           </span>
-                        )}
+                          <span className="rounded border border-border-strong bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                            {u.role}
+                          </span>
+                          {u.emailVerifiedAt ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3" />
+                              VERIFIED
+                            </span>
+                          ) : (
+                            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                              UNVERIFIED
+                            </span>
+                          )}
+                          {u.isSuspended && (
+                            <span className="rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 font-mono text-[10px] text-red-300">
+                              SUSPENDED
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 break-all text-slate-400">
+                          {u.email} · {u.matchCount} matches ·{' '}
+                          {u.submissionCount} submissions ·{' '}
+                          {u.activeSessionCount ?? 0} sessions
+                        </p>
                       </div>
-                      <p className="mt-0.5 break-all text-slate-400">
-                        {u.email} · {u.matchCount} matches · {u.submissionCount}{' '}
-                        submissions
-                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleInspectUser(u.id)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          Inspect
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={userActionBusy}
+                          onClick={() => void handleRevokeSessions(u.id)}
+                        >
+                          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                          Sign out
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={isSelf && u.role === 'ADMIN'}
+                          onClick={() => void handleToggleRole(u)}
+                        >
+                          {u.role === 'ADMIN' ? 'Demote' : 'Make Admin'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={isSelf && !u.isSuspended}
+                          onClick={() => void handleToggleSuspend(u)}
+                        >
+                          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                          {u.isSuspended ? 'Unsuspend' : 'Suspend'}
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={isSelf && u.role === 'ADMIN'}
-                        onClick={() => void handleToggleRole(u)}
-                      >
-                        {u.role === 'ADMIN' ? 'Demote' : 'Make Admin'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={isSelf && !u.isSuspended}
-                        onClick={() => void handleToggleSuspend(u)}
-                      >
-                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                        {u.isSuspended ? 'Unsuspend' : 'Suspend'}
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         )}
@@ -1001,37 +1228,133 @@ export function AdminPage() {
           </div>
         )}
 
+        {/* SUBMISSIONS */}
+        {tab === 'submissions' && (
+          <div className="mt-6">
+            <AdminSubmissionsTab />
+          </div>
+        )}
+
         {/* AUDIT LOG */}
         {tab === 'audit' && (
-          <div className="mt-6 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-            {logs.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-slate-400">
-                No admin actions recorded yet.
-              </p>
-            ) : (
-              logs.map((l) => (
-                <div
-                  key={l.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
-                >
-                  <div>
-                    <span className="font-mono font-semibold text-accent">
-                      {l.action}
-                    </span>{' '}
-                    <span className="text-slate-300">
-                      by <span className="font-mono">{l.adminUsername}</span> on{' '}
-                      {l.targetType}:{l.targetId}
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                placeholder="Search action, target ID, or admin..."
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                className="w-full rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-white sm:w-64"
+              />
+              <select
+                aria-label="Filter audit logs by action"
+                value={auditActionFilter}
+                onChange={(e) => setAuditActionFilter(e.target.value)}
+                className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">All actions</option>
+                <option value="USER_ROLE_UPDATED">USER_ROLE_UPDATED</option>
+                <option value="USER_SUSPENDED">USER_SUSPENDED</option>
+                <option value="USER_UNSUSPENDED">USER_UNSUSPENDED</option>
+                <option value="USER_SESSIONS_REVOKED">
+                  USER_SESSIONS_REVOKED
+                </option>
+                <option value="USER_EMAIL_VERIFIED_BY_ADMIN">
+                  USER_EMAIL_VERIFIED_BY_ADMIN
+                </option>
+                <option value="SUBMISSION_INSPECTED">
+                  SUBMISSION_INSPECTED
+                </option>
+                <option value="PROBLEM_CREATED">PROBLEM_CREATED</option>
+                <option value="PROBLEM_UPDATED">PROBLEM_UPDATED</option>
+                <option value="PROBLEM_DELETED">PROBLEM_DELETED</option>
+                <option value="MATCH_FORCE_CANCELLED">
+                  MATCH_FORCE_CANCELLED
+                </option>
+                <option value="MAINTENANCE_TOKENS_CLEANED">
+                  MAINTENANCE_TOKENS_CLEANED
+                </option>
+              </select>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadTab('audit')}
+              >
+                Filter
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={logs.length === 0}
+                onClick={() =>
+                  exportRowsToCsv(
+                    'admin-audit-logs.csv',
+                    [
+                      'ID',
+                      'Action',
+                      'Admin',
+                      'TargetType',
+                      'TargetId',
+                      'CreatedAt',
+                    ],
+                    logs.map((l) => [
+                      l.id,
+                      l.action,
+                      l.adminUsername,
+                      l.targetType,
+                      l.targetId,
+                      l.createdAt,
+                    ]),
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Export CSV
+              </Button>
+            </div>
+
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+              {logs.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-slate-400">
+                  No admin actions recorded yet.
+                </p>
+              ) : (
+                logs.map((l) => (
+                  <div
+                    key={l.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-accent">
+                        {l.action}
+                      </span>{' '}
+                      <span className="text-slate-300">
+                        by <span className="font-mono">{l.adminUsername}</span>{' '}
+                        on {l.targetType}:{l.targetId}
+                      </span>
+                    </div>
+                    <span className="font-mono text-slate-500">
+                      {new Date(l.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <span className="font-mono text-slate-500">
-                    {new Date(l.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
           </div>
         )}
       </main>
+
+      {inspectedUser && (
+        <AdminUserDetailModal
+          user={inspectedUser}
+          onClose={() => setInspectedUser(null)}
+          onRevokeSessions={(id) => void handleRevokeSessions(id)}
+          onVerifyEmail={(id) => void handleVerifyUserEmail(id)}
+          busy={userActionBusy}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmState)}

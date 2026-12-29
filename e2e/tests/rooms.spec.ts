@@ -109,7 +109,8 @@ test.describe('Phase 2 Private 1v1 Rooms E2E', () => {
 
   test('guards join-by-id with invite code, supports Escape on leave dialog, and revokes sockets on logout', async ({
     browser,
-  }) => {
+  }, testInfo) => {
+    const isMobile = testInfo.project.name.includes('mobile');
     const seed = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const userA = `e2g_a_${seed}`;
     const userB = `e2g_b_${seed}`;
@@ -158,7 +159,13 @@ test.describe('Phase 2 Private 1v1 Rooms E2E', () => {
       await expect(pageA.getByRole('dialog')).toHaveCount(0);
 
       // Logging out terminates live sockets so B observes A as disconnected.
-      await pageA.getByRole('button', { name: /sign out/i }).click();
+      if (isMobile) {
+        await pageA.getByRole('button', { name: 'Open navigation menu' }).click();
+        const drawer = pageA.getByRole('dialog', { name: 'Navigation menu' });
+        await drawer.getByRole('button', { name: /sign out/i }).click();
+      } else {
+        await pageA.getByRole('button', { name: /sign out/i }).click();
+      }
       await expect(pageB.getByText(userA)).toBeVisible();
       await expect(pageB.getByText(/disconnected/i)).toBeVisible();
     } finally {

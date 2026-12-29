@@ -1,5 +1,6 @@
 import type {
   AdminAuditLogDTO,
+  AdminAuditLogsQuery,
   AdminCreateProblemInput,
   AdminCreateTestCaseInput,
   AdminMatchDetailDTO,
@@ -9,9 +10,14 @@ import type {
   AdminPagination,
   AdminProblemDetailDTO,
   AdminProblemListItemDTO,
+  AdminSubmissionInspectDTO,
+  AdminSubmissionListItemDTO,
+  AdminSubmissionsQuery,
   AdminTestCaseDTO,
+  AdminTokenCleanupResultDTO,
   AdminUpdateProblemInput,
   AdminUpdateTestCaseInput,
+  AdminUserDetailDTO,
   AdminUserDTO,
   AdminUsersQuery,
   Language,
@@ -21,6 +27,7 @@ import type {
   UserRole,
 } from '@code-battle-arena/shared';
 import { Prisma } from '@prisma/client';
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { emitMatchEnd } from '../../sockets/emitters.js';
 import { disconnectUserSockets } from '../../sockets/socketSessions.js';
@@ -54,10 +61,13 @@ async function logAdminAction(
 }
 
 export async function getAdminOverview(): Promise<AdminOverviewDTO> {
+  const now = new Date();
   const [
     totalUsers,
     admins,
     suspended,
+    verified,
+    activeSessions,
     totalProblems,
     totalTestCases,
     hiddenTestCases,
@@ -68,6 +78,10 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
     prisma.user.count(),
     prisma.user.count({ where: { role: 'ADMIN' } }),
     prisma.user.count({ where: { isSuspended: true } }),
+    prisma.user.count({ where: { emailVerifiedAt: { not: null } } }),
+    prisma.refreshSession.count({
+      where: { revokedAt: null, expiresAt: { gt: now } },
+    }),
     prisma.problem.count(),
     prisma.testCase.count(),
     prisma.testCase.count({ where: { isHidden: true } }),
@@ -87,7 +101,16 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
   }
 
   return {
-    users: { total: totalUsers, admins, suspended },
+    users: {
+      total: totalUsers,
+      admins,
+      suspended,
+      verified,
+      unverified: Math.max(0, totalUsers - verified),
+    },
+    sessions: {
+      active: activeSessions,
+    },
     problems: {
       total: totalProblems,
       testCases: totalTestCases,
@@ -106,6 +129,17 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
       total: totalSubmissions,
       accepted: acceptedSubmissions,
     },
+    runtime: {
+      nodeEnv: env.NODE_ENV,
+      database: 'connected',
+      judgeProvider: env.JUDGE_PROVIDER,
+      emailProvider: env.effectiveEmailProvider,
+      matchDurationMinutes: env.MATCH_DURATION_MINUTES,
+      countdownSeconds: env.MATCH_COUNTDOWN_SECONDS,
+      disconnectGraceSeconds: env.MATCH_DISCONNECT_GRACE_SECONDS,
+      rateLimitAuthMax: env.RATE_LIMIT_AUTH_MAX,
+      rateLimitJudgeMax: env.RATE_LIMIT_JUDGE_MAX,
+    },
   };
 }
 
@@ -117,6 +151,8 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
   if (query.role) where.role = query.role;
   if (query.suspended === 'true') where.isSuspended = true;
   if (query.suspended === 'false') where.isSuspended = false;
+  if (query.verified === 'true') where.emailVerifiedAt = { not: null };
+  if (query.verified === 'false') where.emailVerifiedAt = null;
   if (query.search) {
     where.OR = [
       { username: { contains: query.search, mode: 'insensitive' } },
@@ -124,6 +160,7 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
     ];
   }
 
+  const now = new Date();
   const skip = (query.page - 1) * query.limit;
   const [total, rows] = await Promise.all([
     prisma.user.count({ where }),
@@ -138,12 +175,17 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
         email: true,
         role: true,
         isSuspended: true,
+        emailVerifiedAt: true,
         createdAt: true,
         _count: {
           select: {
             matchPlayers: true,
             submissions: true,
           },
+        },
+        refreshSessions: {
+          where: { revokedAt: null, expiresAt: { gt: now } },
+          select: { id: true },
         },
       },
     }),
@@ -156,11 +198,210 @@ export async function listAdminUsers(query: AdminUsersQuery): Promise<{
       email: u.email,
       role: u.role,
       isSuspended: u.isSuspended,
+      emailVerifiedAt: u.emailVerifiedAt
+        ? u.emailVerifiedAt.toISOString()
+        : null,
+      activeSessionCount: u.refreshSessions.length,
       createdAt: u.createdAt.toISOString(),
       matchCount: u._count.matchPlayers,
       submissionCount: u._count.submissions,
     })),
     pagination: makePagination(query.page, query.limit, total),
+  };
+}
+
+export async function getAdminUserDetail(
+  userId: string,
+): Promise<AdminUserDetailDTO> {
+  const now = new Date();
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      role: true,
+      isSuspended: true,
+      emailVerifiedAt: true,
+      createdAt: true,
+      updatedAt: true,
+      _count: {
+        select: {
+          matchPlayers: true,
+          submissions: true,
+        },
+      },
+      refreshSessions: {
+        where: { revokedAt: null, expiresAt: { gt: now } },
+        select: { id: true },
+      },
+      matchPlayers: {
+        take: 10,
+        orderBy: { joinedAt: 'desc' },
+        select: {
+          match: {
+            select: {
+              id: true,
+              roomCode: true,
+              status: true,
+              endReason: true,
+              winnerId: true,
+              createdAt: true,
+              problem: { select: { title: true } },
+            },
+          },
+        },
+      },
+      submissions: {
+        take: 10,
+        orderBy: { receivedAt: 'desc' },
+        select: {
+          id: true,
+          matchId: true,
+          language: true,
+          verdict: true,
+          passed: true,
+          total: true,
+          executionTime: true,
+          receivedAt: true,
+          match: { select: { problem: { select: { title: true } } } },
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    isSuspended: user.isSuspended,
+    emailVerifiedAt: user.emailVerifiedAt
+      ? user.emailVerifiedAt.toISOString()
+      : null,
+    activeSessionCount: user.refreshSessions.length,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+    matchCount: user._count.matchPlayers,
+    submissionCount: user._count.submissions,
+    recentMatches: user.matchPlayers.map((mp) => ({
+      id: mp.match.id,
+      roomCode: mp.match.roomCode,
+      status: mp.match.status,
+      endReason: mp.match.endReason,
+      problemTitle: mp.match.problem?.title ?? null,
+      isWinner: mp.match.winnerId === user.id,
+      createdAt: mp.match.createdAt.toISOString(),
+    })),
+    recentSubmissions: user.submissions.map((s) => ({
+      id: s.id,
+      matchId: s.matchId,
+      problemTitle: s.match.problem?.title ?? null,
+      language: s.language,
+      verdict: s.verdict,
+      passed: s.passed,
+      total: s.total,
+      executionTime: s.executionTime,
+      receivedAt: s.receivedAt.toISOString(),
+    })),
+  };
+}
+
+export async function revokeAdminUserSessions(
+  adminId: string,
+  targetUserId: string,
+): Promise<{ revokedCount: number }> {
+  const user = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { id: true, username: true },
+  });
+  if (!user) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+
+  const now = new Date();
+  const revoked = await prisma.refreshSession.updateMany({
+    where: { userId: targetUserId, revokedAt: null },
+    data: { revokedAt: now },
+  });
+
+  disconnectUserSockets(targetUserId);
+
+  await logAdminAction(adminId, 'USER_SESSIONS_REVOKED', 'User', targetUserId, {
+    revokedCount: revoked.count,
+  });
+
+  return { revokedCount: revoked.count };
+}
+
+export async function adminVerifyUserEmail(
+  adminId: string,
+  targetUserId: string,
+): Promise<AdminUserDTO> {
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, emailVerifiedAt: true },
+    });
+    if (!existing) {
+      throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+    }
+
+    await tx.emailVerificationToken.updateMany({
+      where: { userId: targetUserId, usedAt: null },
+      data: { usedAt: now },
+    });
+
+    return tx.user.update({
+      where: { id: targetUserId },
+      data: { emailVerifiedAt: existing.emailVerifiedAt ?? now },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        isSuspended: true,
+        emailVerifiedAt: true,
+        createdAt: true,
+        _count: {
+          select: {
+            matchPlayers: true,
+            submissions: true,
+          },
+        },
+        refreshSessions: {
+          where: { revokedAt: null, expiresAt: { gt: now } },
+          select: { id: true },
+        },
+      },
+    });
+  });
+
+  await logAdminAction(
+    adminId,
+    'USER_EMAIL_VERIFIED_BY_ADMIN',
+    'User',
+    targetUserId,
+  );
+
+  return {
+    id: updated.id,
+    username: updated.username,
+    email: updated.email,
+    role: updated.role,
+    isSuspended: updated.isSuspended,
+    emailVerifiedAt: updated.emailVerifiedAt
+      ? updated.emailVerifiedAt.toISOString()
+      : null,
+    activeSessionCount: updated.refreshSessions.length,
+    createdAt: updated.createdAt.toISOString(),
+    matchCount: updated._count.matchPlayers,
+    submissionCount: updated._count.submissions,
   };
 }
 
@@ -902,16 +1143,210 @@ export async function getAdminMatchDetail(
   };
 }
 
-export async function listAdminAuditLogs(page: number, limit: number): Promise<{
+export async function listAdminSubmissions(
+  query: AdminSubmissionsQuery,
+): Promise<{
+  submissions: AdminSubmissionListItemDTO[];
+  pagination: AdminPagination;
+}> {
+  const where: Prisma.SubmissionWhereInput = {};
+  if (query.verdict) where.verdict = query.verdict;
+  if (query.language) where.language = query.language;
+  if (query.search) {
+    where.OR = [
+      { user: { username: { contains: query.search, mode: 'insensitive' } } },
+      {
+        match: {
+          problem: { title: { contains: query.search, mode: 'insensitive' } },
+        },
+      },
+      {
+        match: {
+          roomCode: { contains: query.search, mode: 'insensitive' },
+        },
+      },
+    ];
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const [total, rows] = await Promise.all([
+    prisma.submission.count({ where }),
+    prisma.submission.findMany({
+      where,
+      skip,
+      take: query.limit,
+      orderBy: { receivedAt: 'desc' },
+      select: {
+        id: true,
+        matchId: true,
+        userId: true,
+        language: true,
+        verdict: true,
+        passed: true,
+        total: true,
+        sequenceNumber: true,
+        executionTime: true,
+        memoryUsed: true,
+        receivedAt: true,
+        judgedAt: true,
+        user: { select: { username: true } },
+        match: {
+          select: {
+            roomCode: true,
+            problem: { select: { title: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    submissions: rows.map((s) => ({
+      id: s.id,
+      matchId: s.matchId,
+      roomCode: s.match.roomCode,
+      problemTitle: s.match.problem?.title ?? null,
+      userId: s.userId,
+      username: s.user.username,
+      language: s.language,
+      verdict: s.verdict,
+      passed: s.passed,
+      total: s.total,
+      sequenceNumber: s.sequenceNumber,
+      executionTime: s.executionTime,
+      memoryUsed: s.memoryUsed,
+      receivedAt: s.receivedAt.toISOString(),
+      judgedAt: s.judgedAt ? s.judgedAt.toISOString() : null,
+    })),
+    pagination: makePagination(query.page, query.limit, total),
+  };
+}
+
+export async function getAdminSubmissionById(
+  adminId: string,
+  submissionId: string,
+): Promise<AdminSubmissionInspectDTO> {
+  const s = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: {
+      id: true,
+      matchId: true,
+      userId: true,
+      language: true,
+      code: true,
+      verdict: true,
+      passed: true,
+      total: true,
+      sequenceNumber: true,
+      executionTime: true,
+      memoryUsed: true,
+      errorMessage: true,
+      receivedAt: true,
+      judgedAt: true,
+      user: { select: { username: true } },
+      match: {
+        select: {
+          roomCode: true,
+          problem: { select: { title: true } },
+        },
+      },
+    },
+  });
+
+  if (!s) {
+    throw new AppError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
+  }
+
+  await logAdminAction(adminId, 'SUBMISSION_INSPECTED', 'Submission', s.id, {
+    matchId: s.matchId,
+    ownerUserId: s.userId,
+  });
+
+  return {
+    id: s.id,
+    matchId: s.matchId,
+    roomCode: s.match.roomCode,
+    problemTitle: s.match.problem?.title ?? null,
+    userId: s.userId,
+    username: s.user.username,
+    language: s.language,
+    code: s.code,
+    verdict: s.verdict,
+    passed: s.passed,
+    total: s.total,
+    sequenceNumber: s.sequenceNumber,
+    executionTime: s.executionTime,
+    memoryUsed: s.memoryUsed,
+    errorMessage: s.errorMessage,
+    receivedAt: s.receivedAt.toISOString(),
+    judgedAt: s.judgedAt ? s.judgedAt.toISOString() : null,
+  };
+}
+
+export async function cleanupExpiredTokens(
+  adminId: string,
+): Promise<AdminTokenCleanupResultDTO> {
+  const now = new Date();
+  const [refreshDeleted, resetDeleted, verifyDeleted] = await Promise.all([
+    prisma.refreshSession.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lte: now } }, { revokedAt: { not: null } }],
+      },
+    }),
+    prisma.passwordResetToken.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lte: now } }, { usedAt: { not: null } }],
+      },
+    }),
+    prisma.emailVerificationToken.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lte: now } }, { usedAt: { not: null } }],
+      },
+    }),
+  ]);
+
+  const result: AdminTokenCleanupResultDTO = {
+    revokedOrExpiredRefreshSessions: refreshDeleted.count,
+    expiredOrUsedPasswordResetTokens: resetDeleted.count,
+    expiredOrUsedEmailVerificationTokens: verifyDeleted.count,
+  };
+
+  await logAdminAction(
+    adminId,
+    'MAINTENANCE_TOKENS_CLEANED',
+    'System',
+    'tokens',
+    result as unknown as Prisma.InputJsonValue,
+  );
+
+  return result;
+}
+
+export async function listAdminAuditLogs(
+  query: AdminAuditLogsQuery,
+): Promise<{
   logs: AdminAuditLogDTO[];
   pagination: AdminPagination;
 }> {
-  const skip = (page - 1) * limit;
+  const where: Prisma.AdminAuditLogWhereInput = {};
+  if (query.action) {
+    where.action = query.action;
+  }
+  if (query.search) {
+    where.OR = [
+      { action: { contains: query.search, mode: 'insensitive' } },
+      { targetId: { contains: query.search, mode: 'insensitive' } },
+      { admin: { username: { contains: query.search, mode: 'insensitive' } } },
+    ];
+  }
+
+  const skip = (query.page - 1) * query.limit;
   const [total, rows] = await Promise.all([
-    prisma.adminAuditLog.count(),
+    prisma.adminAuditLog.count({ where }),
     prisma.adminAuditLog.findMany({
+      where,
       skip,
-      take: limit,
+      take: query.limit,
       orderBy: { createdAt: 'desc' },
       include: {
         admin: { select: { username: true } },
@@ -930,6 +1365,6 @@ export async function listAdminAuditLogs(page: number, limit: number): Promise<{
       details: l.details,
       createdAt: l.createdAt.toISOString(),
     })),
-    pagination: makePagination(page, limit, total),
+    pagination: makePagination(query.page, query.limit, total),
   };
 }

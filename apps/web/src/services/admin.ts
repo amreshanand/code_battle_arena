@@ -8,9 +8,13 @@ import type {
   AdminPagination,
   AdminProblemDetailDTO,
   AdminProblemListItemDTO,
+  AdminSubmissionInspectDTO,
+  AdminSubmissionListItemDTO,
   AdminTestCaseDTO,
+  AdminTokenCleanupResultDTO,
   AdminUpdateProblemInput,
   AdminUpdateTestCaseInput,
+  AdminUserDetailDTO,
   AdminUserDTO,
   UserRole,
 } from '@code-battle-arena/shared';
@@ -22,17 +26,47 @@ export const adminApi = {
       method: 'GET',
     }),
 
-  listUsers: (params: { page?: number; limit?: number; search?: string } = {}) => {
+  listUsers: (
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      role?: string;
+      suspended?: string;
+      verified?: string;
+    } = {},
+  ) => {
     const qs = new URLSearchParams();
     if (params.page) qs.set('page', String(params.page));
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.search) qs.set('search', params.search);
+    if (params.role) qs.set('role', params.role);
+    if (params.suspended) qs.set('suspended', params.suspended);
+    if (params.verified) qs.set('verified', params.verified);
     const suffix = qs.toString();
     return apiRequest<{ users: AdminUserDTO[]; pagination: AdminPagination }>(
       suffix ? `/admin/users?${suffix}` : '/admin/users',
       { method: 'GET' },
     );
   },
+
+  getUser: (userId: string) =>
+    apiRequest<{ user: AdminUserDetailDTO }>(
+      `/admin/users/${encodeURIComponent(userId)}`,
+      { method: 'GET' },
+    ),
+
+  revokeUserSessions: (userId: string) =>
+    apiRequest<{ revokedCount: number }>(
+      `/admin/users/${encodeURIComponent(userId)}/revoke-sessions`,
+      { method: 'POST' },
+    ),
+
+  verifyUserEmail: (userId: string) =>
+    apiRequest<{ user: AdminUserDTO }>(
+      `/admin/users/${encodeURIComponent(userId)}/verify-email`,
+      { method: 'POST' },
+    ),
 
   updateUserRole: (userId: string, role: UserRole) =>
     apiRequest<{ user: AdminUserDTO }>(
@@ -122,9 +156,54 @@ export const adminApi = {
       { method: 'POST' },
     ),
 
-  listAuditLogs: (page = 1) =>
-    apiRequest<{ logs: AdminAuditLogDTO[]; pagination: AdminPagination }>(
-      `/admin/audit-logs?page=${page}&limit=20`,
+  listSubmissions: (
+    params: {
+      page?: number;
+      limit?: number;
+      verdict?: string;
+      language?: string;
+      search?: string;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.verdict) qs.set('verdict', params.verdict);
+    if (params.language) qs.set('language', params.language);
+    if (params.search) qs.set('search', params.search);
+    const suffix = qs.toString();
+    return apiRequest<{
+      submissions: AdminSubmissionListItemDTO[];
+      pagination: AdminPagination;
+    }>(suffix ? `/admin/submissions?${suffix}` : '/admin/submissions', {
+      method: 'GET',
+    });
+  },
+
+  getSubmission: (submissionId: string) =>
+    apiRequest<{ submission: AdminSubmissionInspectDTO }>(
+      `/admin/submissions/${encodeURIComponent(submissionId)}`,
       { method: 'GET' },
     ),
+
+  cleanupTokens: () =>
+    apiRequest<{ result: AdminTokenCleanupResultDTO }>(
+      '/admin/maintenance/cleanup-tokens',
+      { method: 'POST' },
+    ),
+
+  listAuditLogs: (
+    params: number | { page?: number; action?: string; search?: string } = 1,
+  ) => {
+    const opts = typeof params === 'number' ? { page: params } : params;
+    const qs = new URLSearchParams();
+    qs.set('page', String(opts.page ?? 1));
+    qs.set('limit', '20');
+    if (opts.action) qs.set('action', opts.action);
+    if (opts.search) qs.set('search', opts.search);
+    return apiRequest<{ logs: AdminAuditLogDTO[]; pagination: AdminPagination }>(
+      `/admin/audit-logs?${qs.toString()}`,
+      { method: 'GET' },
+    );
+  },
 };

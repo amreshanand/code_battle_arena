@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DIFFICULTIES, LANGUAGES, MATCH_STATUSES, USER_ROLES } from '../enums.js';
+import {
+  DIFFICULTIES,
+  LANGUAGES,
+  MATCH_STATUSES,
+  USER_ROLES,
+  VERDICTS,
+} from '../enums.js';
 
 export const adminPaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),
@@ -10,10 +16,22 @@ export const adminUsersQuerySchema = adminPaginationQuerySchema.extend({
   search: z.string().trim().max(100).optional(),
   role: z.enum(USER_ROLES).optional(),
   suspended: z.enum(['true', 'false']).optional(),
+  verified: z.enum(['true', 'false']).optional(),
 });
 
 export const adminMatchesQuerySchema = adminPaginationQuerySchema.extend({
   status: z.enum(MATCH_STATUSES).optional(),
+});
+
+export const adminSubmissionsQuerySchema = adminPaginationQuerySchema.extend({
+  verdict: z.enum(VERDICTS).optional(),
+  language: z.enum(LANGUAGES).optional(),
+  search: z.string().trim().max(100).optional(),
+});
+
+export const adminAuditLogsQuerySchema = adminPaginationQuerySchema.extend({
+  action: z.string().trim().max(80).optional(),
+  search: z.string().trim().max(100).optional(),
 });
 
 export const adminUpdateUserRoleSchema = z.object({
@@ -74,6 +92,8 @@ export const adminIdParamSchema = z.object({
 
 export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>;
 export type AdminMatchesQuery = z.infer<typeof adminMatchesQuerySchema>;
+export type AdminSubmissionsQuery = z.infer<typeof adminSubmissionsQuerySchema>;
+export type AdminAuditLogsQuery = z.infer<typeof adminAuditLogsQuerySchema>;
 export type AdminCreateProblemInput = z.infer<typeof adminCreateProblemSchema>;
 export type AdminUpdateProblemInput = z.infer<typeof adminUpdateProblemSchema>;
 export type AdminCreateTestCaseInput = z.infer<typeof adminCreateTestCaseSchema>;

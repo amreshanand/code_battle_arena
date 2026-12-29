@@ -1,6 +1,7 @@
 import {
+  adminAuditLogsQuerySchema,
   adminMatchesQuerySchema,
-  adminPaginationQuerySchema,
+  adminSubmissionsQuerySchema,
   adminUsersQuerySchema,
   type AdminCreateProblemInput,
   type AdminCreateTestCaseInput,
@@ -11,6 +12,8 @@ import {
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../utils/errors.js';
 import {
+  adminVerifyUserEmail,
+  cleanupExpiredTokens,
   createAdminProblem,
   createAdminTestCase,
   deleteAdminProblem,
@@ -19,10 +22,14 @@ import {
   getAdminMatchDetail,
   getAdminOverview,
   getAdminProblemById,
+  getAdminSubmissionById,
+  getAdminUserDetail,
   listAdminAuditLogs,
   listAdminMatches,
   listAdminProblems,
+  listAdminSubmissions,
   listAdminUsers,
+  revokeAdminUserSessions,
   updateAdminProblem,
   updateAdminTestCase,
   updateAdminUserRole,
@@ -239,9 +246,85 @@ export const cancelMatchHandler: RequestHandler = async (req, res, next) => {
 
 export const listAuditLogsHandler: RequestHandler = async (req, res, next) => {
   try {
-    const query = parseQuery(adminPaginationQuerySchema, req.query);
-    const data = await listAdminAuditLogs(query.page, query.limit);
+    const query = parseQuery(adminAuditLogsQuerySchema, req.query);
+    const data = await listAdminAuditLogs(query);
     res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getUserDetailHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const user = await getAdminUserDetail(getParam(req, 'id'));
+    res.status(200).json({ ok: true, data: { user } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const revokeUserSessionsHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const targetId = getParam(req, 'id');
+    const result = await revokeAdminUserSessions(adminId, targetId);
+    res.status(200).json({ ok: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const verifyUserEmailHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const adminId = getAdminId(req);
+    const targetId = getParam(req, 'id');
+    const user = await adminVerifyUserEmail(adminId, targetId);
+    res.status(200).json({ ok: true, data: { user } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listSubmissionsHandler: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const query = parseQuery(adminSubmissionsQuerySchema, req.query);
+    const data = await listAdminSubmissions(query);
+    res.status(200).json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getSubmissionHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const submission = await getAdminSubmissionById(
+      adminId,
+      getParam(req, 'id'),
+    );
+    res.status(200).json({ ok: true, data: { submission } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const cleanupTokensHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const adminId = getAdminId(req);
+    const result = await cleanupExpiredTokens(adminId);
+    res.status(200).json({ ok: true, data: { result } });
   } catch (err) {
     next(err);
   }
