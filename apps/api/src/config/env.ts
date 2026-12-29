@@ -92,7 +92,7 @@ export const envSchema = z
     RATE_LIMIT_AI_MAX: z.coerce.number().int().min(1).default(15),
     AI_PROVIDER: z.enum(['auto', 'gemini', 'mock']).default('auto'),
     GEMINI_API_KEY: z.string().optional(),
-    GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
+    GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
     RATE_LIMIT_SOCKET_WINDOW_MS: z.coerce
       .number()
       .int()
